@@ -54,6 +54,7 @@ enum HotKey {
         Task { await Model.shared.refresh(full: true) }
 
         let args = CommandLine.arguments
+        if args.contains("--demo-only") { Model.shared.only = ["Weather", "Clipboard", "Backups", "Microphone", "Passwords", "Downloads", "Timer", "Notes", "Battery", "WiFi", "Clock", "Calendar", "Messages", "VPN", "Display", "Usage", "Coffee"] }
         if let i = args.firstIndex(of: "--show"), args.count > i + 1 {   // for tests and screenshots
             Panels.shared.pinned = true
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { args[i + 1] == "settings" ? SettingsWindow.show() : Surface(rawValue: args[i + 1]).map(Panels.shared.show) }

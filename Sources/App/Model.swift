@@ -24,6 +24,8 @@ enum Surface: String, CaseIterable, Identifiable {
     @Published var names: [SavedName] = Prefs.names { didSet { Prefs.names = names } }
     private(set) var area: NotchArea?
     var ownFrame: () -> CGRect? = { nil }
+    /// For store pictures: leaves out items that are not from tools/demo-items.
+    var only: Set<String>?
     private var busy = false
 
     var strip: CGRect? { area.map { Layout.stripFrame(items, in: $0) } }
@@ -48,13 +50,14 @@ enum Surface: String, CaseIterable, Identifiable {
         guard let area else { items = []; hidden = []; return }
         let own = [ownFrame()].compactMap { $0 }
         let known = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        let next: [MenuItem] = await Task.detached {
+        var next: [MenuItem] = await Task.detached {
             let extras = full ? Scanner.extras().map(\.info) : []
             return Layout.items(windows: Scanner.windows(), extras: extras, in: area, excluding: own).map { i in
                 guard i.name == nil, let k = known[i.id] else { return i }
                 var i = i; i.name = k.name; i.appPID = k.appPID; return i
             }
         }.value
+        if let only { next = next.filter { $0.isSystem || $0.name.map(only.contains) == true } }
         if next != items { items = next; hidden = Layout.hidden(next) }
         if full {
             let fresh = await Capture.icons(next)

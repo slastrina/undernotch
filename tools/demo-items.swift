@@ -1,10 +1,10 @@
-// Fills the menu bar with sample items, so the notch hides some: swift tools/demo-items.swift [seconds]
+// Fills the menu bar with sample items, so the notch hides some: swift tools/demo-items.swift [seconds] [how many]
 import AppKit
 final class D: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var items: [NSStatusItem] = []
-    let all = [("Weather", "cloud.sun"), ("Clipboard", "doc.on.clipboard"), ("Backups", "externaldrive.badge.checkmark"), ("Microphone", "mic"), ("Passwords", "key"), ("Downloads", "arrow.down.circle"), ("Timer", "timer"), ("Notes", "note.text")]
+    let all = [("Weather", "cloud.sun"), ("Clipboard", "doc.on.clipboard"), ("Backups", "externaldrive.badge.checkmark"), ("Microphone", "mic"), ("Passwords", "key"), ("Downloads", "arrow.down.circle"), ("Timer", "timer"), ("Notes", "note.text"), ("VPN", "lock.shield"), ("Messages", "bubble.left"), ("Calendar", "calendar"), ("Usage", "gauge.with.needle"), ("Coffee", "cup.and.saucer"), ("Display", "display")]
     func applicationDidFinishLaunching(_ n: Notification) {
-        for (name, symbol) in all {
+        for (name, symbol) in all.prefix(CommandLine.arguments.count > 2 ? Int(CommandLine.arguments[2])! : 8) {
             let s = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
             s.button?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: name)
             s.button?.setAccessibilityLabel(name)

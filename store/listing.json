@@ -1,0 +1,15 @@
+{
+  "apple": {
+    "name": "Undernotch",
+    "subtitle": "Reach hidden menu bar icons",
+    "keywords": "notch,menubar,status,items,overflow,macbook,hidden,tray,scroll,shelf,launcher,utility,bar",
+    "promo": "Menu bar items gone missing behind the notch? Undernotch shows them again and opens their menus, four different ways.",
+    "description": "When a MacBook's menu bar fills up, the items that don't fit disappear behind the notch. The apps are still running. You just can't see their icons or click them.\n\nUndernotch brings them back, and opens their real menus.\n\nFOUR WAYS TO REACH THEM\n- Shelf: click the menu bar button and the hidden icons line up right under the notch.\n- Notch panel: point at the notch and it grows into a grid of your hidden icons, with the names you give them.\n- Scrolling strip: scroll on the menu bar itself, left and right, through every icon you have.\n- Finder: press Control-Option-Space, type a few letters, press Return.\n\nUse one or all of them. Each can be changed in Settings.\n\nTHE REAL THING\nYou see each item's own icon, as it looks right now, and a click opens its own menu. Right-click works too.\n\nNAME YOUR ICONS\nGive any icon a name in Settings. Undernotch remembers it, so the finder and the notch panel can show it.\n\nQUIET\nThe menu bar button shows how many items are hidden. Nothing is moved, rearranged or hidden by Undernotch.\n\nPRIVATE\nUndernotch collects nothing and never connects to the internet. It asks for two permissions: Accessibility, to open a menu when you click its icon, and Screen Recording, to draw the icons. The pictures stay in memory on your Mac.\n\nNeeds a Mac with a notch.",
+    "notes": "Undernotch needs a MacBook with a notch, on its built-in display. No account is needed and the app makes no network connections.\n\nWhat it does: when the menu bar is full, macOS stops drawing the status items that do not fit. Undernotch lists those items, shows their icons and opens an item's own menu when the user clicks it.\n\nTo try it: run enough menu bar apps that some disappear behind the notch, or switch to an app with many menus. Open Undernotch, allow both permissions in its Settings window, then click its menu bar button, or point at the notch, or scroll on the menu bar to the right of the notch, or press Control-Option-Space.\n\nAccessibility permission is used only to post a mouse click to the menu bar item the user has just clicked in Undernotch. Screen Recording permission is used only to draw the icons of menu bar items; pictures are kept in memory, never saved and never sent. Without it, a placeholder is shown for each item."
+  },
+  "urls": {
+    "marketing": "https://iokig.com/undernotch",
+    "support": "https://iokig.com/support",
+    "privacy": "https://iokig.com/undernotch/privacy"
+  }
+}
