@@ -1,0 +1,59 @@
+import XCTest
+
+final class CoreTests: XCTestCase {
+    // Numbers measured on a 16-inch MacBook Pro, macOS 26.6.
+    let area = NotchArea(screen: CGRect(x: 0, y: 0, width: 1728, height: 1117), notch: CGRect(x: 771, y: 0, width: 185, height: 32))
+    func win(_ id: UInt32, _ x: CGFloat, _ w: CGFloat, _ on: Bool, _ title: String = "Item-0", y: CGFloat = 0, h: CGFloat = 33) -> StatusWindow {
+        StatusWindow(id: id, frame: CGRect(x: x, y: y, width: w, height: h), isOnScreen: on, ownerPID: 1, ownerName: "Control Center", title: title)
+    }
+    var bar: [StatusWindow] {
+        [win(9, 1568, 162, true, "Clock"), win(8, 1488, 38, true, "WiFi"), win(7, 1450, 38, true), win(6, 1374, 76, true, "Battery"),
+         win(5, 1340, 34, true), win(4, 1013, 60, true), win(3, 968, 45, false), win(2, 930, 38, false), win(1, 870, 60, false)]
+    }
+
+    func testHiddenItemsAreTheUndrawnOnesLeftToRight() {
+        XCTAssertEqual(Layout.hidden(Layout.items(windows: bar, extras: [], in: area)).map(\.id), [1, 2, 3])
+    }
+    func testNothingHiddenWhenWholeBarIsAway() {
+        let away = bar.map { w in var w = w; w.isOnScreen = false; return w }
+        XCTAssertTrue(Layout.hidden(Layout.items(windows: away, extras: [], in: area)).isEmpty)
+    }
+    func testIgnoresWindowsThatAreNotStatusItems() {
+        let odd = [win(20, 758, 734, false, y: 28, h: 414), win(21, 100, 1200, true), win(22, 2000, 38, true)]
+        XCTAssertEqual(Layout.items(windows: bar + odd, extras: [], in: area).count, bar.count)
+    }
+    func testOwnItemIsLeftOut() {
+        let items = Layout.items(windows: bar, extras: [], in: area, excluding: [CGRect(x: 1340, y: 0, width: 34, height: 24)])
+        XCTAssertFalse(items.contains { $0.id == 5 })
+    }
+    func testNamesComeFromTheExtraInsideTheWindow() {
+        let items = Layout.items(windows: bar, extras: [ExtraInfo(frame: CGRect(x: 877, y: 4.5, width: 46, height: 24), name: "Docker", pid: 42)], in: area)
+        XCTAssertEqual(items.first?.name, "Docker")
+        XCTAssertEqual(items.first?.appPID, 42)
+        XCTAssertNil(items[1].name)
+    }
+    func testStripStopsAtFirstSystemItem() {
+        let items = Layout.items(windows: bar, extras: [], in: area)
+        let strip = Layout.stripFrame(items, in: area)
+        XCTAssertEqual(strip.minX, 956); XCTAssertEqual(strip.maxX, 1374)
+        XCTAssertEqual(Layout.stripItems(items, strip: strip).map(\.id), [1, 2, 3, 4, 5])
+    }
+    func rank(_ n: [String], _ q: String, hidden: Set<String> = []) -> [String] { Finder.rank(n, query: q, name: { $0 }, hidden: hidden.contains) }
+    func testRanking() {
+        XCTAssertEqual(rank(["Tailscale", "Google Drive", "Docker", "Rex"], "dr"), ["Google Drive", "Docker"])
+        XCTAssertEqual(rank(["Docker", "Drive"], "D", hidden: ["Drive"]), ["Drive", "Docker"])
+        XCTAssertEqual(rank(["Café"], "cafe"), ["Café"])
+        XCTAssertEqual(rank(["Rex"], "zz"), [])
+        XCTAssertEqual(rank(["A", "B"], ""), ["A", "B"])
+    }
+    func testNamesSurviveSmallIconChangesOnly() {
+        var a = [UInt8](repeating: 0, count: 256); for i in 40..<120 { a[i] = 255 }
+        var b = a; for i in 40..<48 { b[i] = 0 }
+        var c = a; for i in 0..<256 { c[i] = 255 - a[i] }
+        let saved = Names.set(" VPN ", for: Fingerprint(alpha: a, width: 38), in: [])
+        XCTAssertEqual(Names.lookup(Fingerprint(alpha: b, width: 40), in: saved), "VPN")
+        XCTAssertNil(Names.lookup(Fingerprint(alpha: c, width: 38), in: saved))
+        XCTAssertNil(Names.lookup(Fingerprint(alpha: a, width: 80), in: saved))
+        XCTAssertTrue(Names.set("", for: Fingerprint(alpha: a, width: 38), in: saved).isEmpty)
+    }
+}
