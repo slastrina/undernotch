@@ -91,7 +91,9 @@ def price():
 
 def ready():
     """What a review needs: newest build, contact and notes, and countries (everywhere but mainland China, which wants extra filings)"""
-    v = version(); b = api('GET', f'/v1/builds?filter[app]={app()}&filter[processingState]=VALID&sort=-uploadedDate&limit=1')['data'][0]; patch('appStoreVersions', v['id'], None, build=('builds', b['id'])); print('build', b['attributes']['version'], 'attached')
+    v = version(); b = api('GET', f'/v1/builds?filter[app]={app()}&filter[processingState]=VALID&sort=-uploadedDate&limit=1')['data']
+    if b: patch('appStoreVersions', v['id'], None, build=('builds', b[0]['id'])); print('build', b[0]['attributes']['version'], 'attached')
+    else: print('no processed build yet: upload one, then run this again')
     d = api('GET', f"/v1/appStoreVersions/{v['id']}/appStoreReviewDetail", ok=(404,)).get('data'); a = {'notes': A['notes'], 'demoAccountRequired': False}
     if not d or not d['attributes'].get('contactPhone'):  # same contact as the other iokig apps
         for o in api('GET', '/v1/apps?limit=50')['data']:

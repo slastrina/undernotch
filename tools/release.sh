@@ -9,7 +9,7 @@ cd "$(dirname "$0")/.."
 KIND="${1:?store or direct}"; OUT="build/release/$KIND"; rm -rf "$OUT"; mkdir -p "$OUT"
 BUILD="${BUILD_NUMBER:-$(git rev-list --count HEAD)}"
 xcodegen -q
-# Xcode signs for the store itself, through Apple's cloud with the API key, so no keychain password is asked for.
+# Signing uses the store certificates in the login keychain. The first run shows two password boxes: choose Always Allow.
 if [ "$KIND" = store ]; then
   : "${ASC_KEY_ID:?}" "${ASC_ISSUER_ID:?}" "${ASC_KEY_PATH:?}"
   AUTH=(-authenticationKeyPath "${ASC_KEY_PATH/#\~/$HOME}" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" -allowProvisioningUpdates)
