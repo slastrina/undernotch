@@ -23,7 +23,9 @@ enum Surface: String, CaseIterable, Identifiable {
     @Published var canCapture = Permissions.canCapture
     @Published var names: [SavedName] = Prefs.names { didSet { Prefs.names = names } }
     private(set) var area: NotchArea?
-    var ownFrame: () -> CGRect? = { nil }
+    var ownFrames: () -> [CGRect] = { [] }
+    /// Items right of the divider.
+    @Published private(set) var kept = 0
     /// For store pictures: leaves out items that are not from tools/demo-items.
     var only: Set<String>?
     private var busy = false
@@ -48,17 +50,25 @@ enum Surface: String, CaseIterable, Identifiable {
         area = NotchArea.current
         canPress = Permissions.canPress; canCapture = Permissions.canCapture
         guard let area else { items = []; hidden = []; return }
-        let own = [ownFrame()].compactMap { $0 }
+        let own = ownFrames()
+        // With a second display, that space may be its menu bar.
+        let pushed: CGFloat = NSScreen.screens.count == 1 ? 2000 : 0
         let known = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         var next: [MenuItem] = await Task.detached {
-            let extras = full ? Scanner.extras().map(\.info) : []
-            return Layout.items(windows: Scanner.windows(), extras: extras, in: area, excluding: own).map { i in
+            let (windows, extras) = Scanner.look(full: full)
+            return Layout.items(windows: windows, extras: extras, in: area, excluding: own, pushed: pushed).map { i in
                 guard i.name == nil, let k = known[i.id] else { return i }
                 var i = i; i.name = k.name; i.appPID = k.appPID; return i
             }
         }.value
         if let only { next = next.filter { $0.isSystem || $0.name.map(only.contains) == true } }
-        if next != items { items = next; hidden = Layout.hidden(next) }
+        let divider = Tidy.shared.frame
+        if next != items { items = next }
+        let gone = Layout.hidden(next, divider: divider)
+        if gone != hidden { hidden = gone }
+        if let divider { let k = Layout.kept(next, divider: divider); if k != kept { kept = k } }
+        // Nothing drawn means the bar is away, and its layout cannot be trusted.
+        if next.contains(where: \.isDrawn) { Tidy.shared.fit() }
         if full {
             let fresh = await Capture.icons(next)
             icons.merge(fresh) { _, n in n }
@@ -69,14 +79,17 @@ enum Surface: String, CaseIterable, Identifiable {
     func press(_ i: MenuItem, right: Bool = false) {
         Panels.shared.closeAll()
         guard canPress else { SettingsWindow.show(); return }
-        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 0.06) { Presser.press(i, right: right) }
+        Task {
+            let i = await Tidy.shared.ease(for: i)
+            DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 0.06) { Presser.press(i, right: right) }
+        }
     }
 }
 
 enum Prefs {
     static let d = UserDefaults.standard
     static func register() {
-        d.register(defaults: ["button": Surface.shelf.rawValue, "hover": Surface.notch.rawValue, "scroll": true, "hotkey": true, "showCount": true])
+        d.register(defaults: ["button": Surface.shelf.rawValue, "hover": Surface.notch.rawValue, "scroll": true, "hotkey": true, "showCount": true, "hide": false, "keep": 4])
     }
     static var button: Surface { Surface(rawValue: d.string(forKey: "button") ?? "") ?? .shelf }
     static var hover: Surface? { Surface(rawValue: d.string(forKey: "hover") ?? "") }

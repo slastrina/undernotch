@@ -21,7 +21,25 @@
 
 Names the user gives are kept with a 16×16 fingerprint of the icon, since window ids change at every launch.
 
+## Hiding items by choice (`Tidy.swift`, measured 28 December 2026)
+
+- Our own invisible status item, the divider, is stretched so everything left of it is laid out past the notch
+  and not drawn. Those items look exactly like overflow, so every view works on them unchanged.
+- **The divider must be wider than the room between the notch and Control Center.** At widths that could still
+  fit there, macOS moves it to the right past other items; wider than that, it keeps its place in the order.
+- Changing the length makes macOS sort it again by its saved position (`NSStatusItem Preferred Position …`),
+  so the length only changes when it has to.
+- "Keep N icons" recreates the divider at different saved positions until N items are right of it. Each try needs
+  a new autosave name, because removing an item erases its saved position. macOS can pause for half a second in
+  the middle of a move, so a try counts only after 0.6 s without change.
+- Moving another app's item takes a real ⌘-drag with the pointer. Events addressed to the item's window do nothing.
+  So dropping an icon on our button makes Undernotch do a second, quick drag. This works in the sandbox too.
+- With many hidden items the first are past the display's left edge, where their menus would open unseen. The
+  divider shrinks while such a menu is open.
+
 ## Limits
+
+- Hiding needs the notched display. With an external display attached it is untested: its menu bar may show a gap.
 
 - macOS 27 is untested. It reportedly draws the whole bar as one window and adds its own « overflow button; if
   there are no item windows, Undernotch finds nothing.

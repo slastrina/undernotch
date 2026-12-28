@@ -52,6 +52,26 @@ enum Scanner {
         }
     }
 
+    /// Whether any app shows a menu.
+    static func menuIsOpen() -> Bool {
+        let list = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] ?? []
+        return list.contains { $0[kCGWindowLayer as String] as? Int == Int(CGWindowLevelForKey(.popUpMenuWindow)) && $0[kCGWindowOwnerPID as String] as? pid_t != getpid() }
+    }
+
+    /// Windows and extras from the same moment: when the bar moved in between,
+    /// names would go to the wrong items.
+    static func look(full: Bool) -> (windows: [StatusWindow], extras: [ExtraInfo]) {
+        var windows = windows()
+        guard full else { return (windows, []) }
+        for _ in 0..<4 {
+            let extras = extras().map(\.info), after = Self.windows()
+            if after.map(\.frame) == windows.map(\.frame) { return (windows, extras) }
+            windows = after
+            usleep(150_000)
+        }
+        return (windows, [])
+    }
+
     /// Asks every app for its status items at once, because one that never
     /// answers would otherwise hold up the rest. Empty in the sandbox.
     static func extras() -> [(info: ExtraInfo, element: AXUIElement)] {

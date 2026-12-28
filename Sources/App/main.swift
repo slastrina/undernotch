@@ -25,6 +25,7 @@ enum HotKey {
     private var watchers: [Any] = []
     private var bag: Set<AnyCancellable> = []
     private var hoverSince: Date?
+    private let drops = DropWatch()
 
     func applicationDidFinishLaunching(_ n: Notification) {
         Prefs.register()
@@ -38,7 +39,8 @@ enum HotKey {
         b.image = NSImage(systemSymbolName: "chevron.down.square", accessibilityDescription: "Undernotch")
         b.imagePosition = .imageLeading
         b.target = self; b.action = #selector(clicked); b.sendAction(on: [.leftMouseUp, .rightMouseUp])
-        Model.shared.ownFrame = { [weak self] in self?.status.button?.window.map { Coordinates.flip($0.frame) } }
+        Tidy.shared.button = { [weak self] in self?.status.button?.window.map { Coordinates.flip($0.frame) } }
+        Model.shared.ownFrames = { [Tidy.shared.button(), Tidy.shared.frame].compactMap { $0 } }
         Model.shared.$hidden.combineLatest(Prefs.d.publisher(for: \.showCount)).receive(on: RunLoop.main).sink { hidden, show in
             b.title = show && !hidden.isEmpty ? " \(hidden.count)" : ""
             b.setAccessibilityLabel("Undernotch, \(hidden.count) hidden")
@@ -49,9 +51,14 @@ enum HotKey {
         watch([.leftMouseDown, .rightMouseDown]) { _ in
             if Panels.shared.open != nil, !Panels.shared.contains(NSEvent.mouseLocation) { Panels.shared.closeAll() }
         }
+        watch([.leftMouseDown, .leftMouseDragged, .leftMouseUp]) { [weak self] e in self?.drops.handle(e) }
+        drops.changed = { over in
+            b.image = NSImage(systemSymbolName: over ? "tray.and.arrow.down.fill" : "chevron.down.square", accessibilityDescription: "Undernotch")
+            b.contentTintColor = over ? NSColor(Look.accent) : nil
+        }
         HotKey.update()
         Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { _ in MainActor.assumeIsolated { _ = Task { await Model.shared.refresh(full: false) } } }.tolerance = 1
-        Task { await Model.shared.refresh(full: true) }
+        Task { await Model.shared.refresh(full: true); Tidy.shared.start() }
 
         let args = CommandLine.arguments
         if args.contains("--demo-only") { Model.shared.only = ["Weather", "Clipboard", "Backups", "Microphone", "Passwords", "Downloads", "Timer", "Notes", "Battery", "WiFi", "Clock", "Calendar", "Messages", "VPN", "Display", "Usage", "Coffee"] }
@@ -96,15 +103,10 @@ enum HotKey {
     @objc private func clicked() {
         guard NSApp.currentEvent?.type == .rightMouseUp || NSApp.currentEvent?.modifierFlags.contains(.control) == true else { Panels.shared.toggle(Prefs.button); return }
         let m = NSMenu()
-        for s in Surface.allCases {
-            let i = m.addItem(withTitle: "Show \(s.title)", action: #selector(pick), keyEquivalent: ""); i.representedObject = s.rawValue; i.target = self
-        }
-        m.addItem(.separator())
         m.addItem(withTitle: "Settings…", action: #selector(settings), keyEquivalent: ",").target = self
         m.addItem(withTitle: "Quit Undernotch", action: #selector(NSApplication.terminate), keyEquivalent: "q")
         status.menu = m; status.button?.performClick(nil); status.menu = nil
     }
-    @objc private func pick(_ i: NSMenuItem) { (i.representedObject as? String).flatMap(Surface.init).map(Panels.shared.show) }
     @objc private func settings() { SettingsWindow.show() }
 
     /// undernotch://shelf, strip, notch, finder or settings, for Shortcuts and scripts.

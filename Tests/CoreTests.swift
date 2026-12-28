@@ -14,6 +14,30 @@ final class CoreTests: XCTestCase {
     func testHiddenItemsAreTheUndrawnOnesLeftToRight() {
         XCTAssertEqual(Layout.hidden(Layout.items(windows: bar, extras: [], in: area)).map(\.id), [1, 2, 3])
     }
+    func testDividerHidesWhatIsLeftOfIt() {
+        let d = CGRect(x: 1312, y: 0, width: 24, height: 33)
+        // Wider than notch to clock, so macOS cannot fit it in and move it.
+        XCTAssertEqual(Layout.stretch(Layout.items(windows: bar, extras: [], in: area), in: area), 1568 - 956 + 40)
+        XCTAssertEqual(Layout.stretch([], in: area), 1728 - 956 + 40)
+        XCTAssertEqual(Layout.kept(Layout.items(windows: bar, extras: [], in: area), divider: d), 2)
+    }
+    func testSystemItemsCountOnlyBehindTheDivider() {
+        let b = [win(1, 700, 38, false, "WiFi"), win(2, 1500, 38, true)]
+        let items = Layout.items(windows: b, extras: [], in: area)
+        XCTAssertTrue(Layout.hidden(items).isEmpty)
+        XCTAssertEqual(Layout.hidden(items, divider: CGRect(x: 916, y: 0, width: 400, height: 33)).map(\.name), ["Wi-Fi"])
+    }
+    func testFindsItemsPushedPastTheLeftEdge() {
+        let b = bar + [win(30, -300, 38, false), win(31, -300, 38, true)]
+        XCTAssertEqual(Layout.items(windows: b, extras: [], in: area, pushed: 2000).first?.id, 30)
+        XCTAssertEqual(Layout.items(windows: b, extras: [], in: area).count, bar.count)
+        XCTAssertEqual(Layout.items(windows: b, extras: [], in: area, pushed: 2000).count, bar.count + 1)
+    }
+    func testShelfRows() {
+        XCTAssertEqual(Layout.rows([40, 40, 40, 90, 10], width: 100) { CGFloat($0) }, [[40, 40], [40], [90, 10]])
+        XCTAssertEqual(Layout.rows([200], width: 100) { CGFloat($0) }, [[200]])
+        XCTAssertTrue(Layout.rows([Int](), width: 100) { CGFloat($0) }.isEmpty)
+    }
     func testNothingHiddenWhenWholeBarIsAway() {
         let away = bar.map { w in var w = w; w.isOnScreen = false; return w }
         XCTAssertTrue(Layout.hidden(Layout.items(windows: away, extras: [], in: area)).isEmpty)

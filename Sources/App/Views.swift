@@ -66,10 +66,15 @@ struct NothingHidden: View {
 struct ShelfView: View {
     @ObservedObject var model = Model.shared
     var body: some View {
-        HStack(spacing: 0) {
+        let rows = Layout.rows(model.hidden, width: 640) { max(34, model.icons[$0.id]?.image.size.width ?? 0) + 10 }
+        VStack(alignment: .trailing, spacing: 2) {
             if model.hidden.isEmpty { NothingHidden() }
-            ForEach(model.hidden) { i in
-                ItemButton(item: i) { ItemIcon(item: i).frame(minWidth: 34).padding(.horizontal, 5).frame(height: 32) }
+            ForEach(rows, id: \.first?.id) { row in
+                HStack(spacing: 0) {
+                    ForEach(row) { i in
+                        ItemButton(item: i) { ItemIcon(item: i).frame(minWidth: 34).padding(.horizontal, 5).frame(height: 32) }
+                    }
+                }
             }
         }
         .padding(4)
@@ -83,12 +88,14 @@ struct ShelfView: View {
 struct NotchView: View {
     @ObservedObject var model = Model.shared
     let notchHeight: CGFloat
-    static let columns = 3, cell: CGFloat = 108
+    static let cell: CGFloat = 108
+    /// Wider once three columns would hang far down the screen.
+    var columns: Int { model.hidden.count > 18 ? 6 : model.hidden.count > 12 ? 4 : 3 }
     var body: some View {
         VStack(spacing: 0) {
             Color.clear.frame(height: notchHeight + 8)
             if model.hidden.isEmpty { NothingHidden().padding(.bottom, 10).frame(height: 40) }
-            LazyVGrid(columns: Array(repeating: GridItem(.fixed(Self.cell), spacing: 8), count: Self.columns), spacing: 8) {
+            LazyVGrid(columns: Array(repeating: GridItem(.fixed(Self.cell), spacing: 8), count: columns), spacing: 8) {
                 ForEach(model.hidden) { i in
                     ItemButton(item: i) {
                         VStack(spacing: 2) {
@@ -103,7 +110,7 @@ struct NotchView: View {
             }
         }
         .padding(.horizontal, 14).padding(.bottom, 14)
-        .frame(width: Self.cell * 3 + 16 + 28)
+        .frame(width: (Self.cell + 8) * CGFloat(columns) + 20)
         .background(UnevenRoundedRectangle(bottomLeadingRadius: 24, bottomTrailingRadius: 24).fill(.black))
         .environment(\.colorScheme, .dark)
     }
@@ -189,7 +196,7 @@ struct FinderView: View {
                         ItemIcon(item: i, maxWidth: 70).frame(width: 74)
                         Text(model.name(i)).font(.system(size: 14, weight: .medium)).lineLimit(1)
                         Spacer()
-                        if !i.isDrawn { Text("Behind notch").font(.system(size: 12)).foregroundStyle(.white.opacity(0.75)) }
+                        if !i.isDrawn { Text("Hidden").font(.system(size: 12)).foregroundStyle(.white.opacity(0.75)) }
                     }
                     .padding(.trailing, 12).frame(height: 38).contentShape(Rectangle())
                     .background(RoundedRectangle(cornerRadius: 8).fill(n == pick ? Color(red: 0.62, green: 0.22, blue: 0.13) : .clear))

@@ -8,6 +8,7 @@ import SwiftUI
         if window == nil {
             let w = NSWindow(contentViewController: NSHostingController(rootView: SettingsView()))
             w.title = "Undernotch"; w.styleMask = [.titled, .closable]; w.isReleasedWhenClosed = false; w.center()
+            NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: w, queue: .main) { _ in MainActor.assumeIsolated { Tidy.shared.arranging = false } }
             window = w
         }
         NSApp.activate(ignoringOtherApps: true)
@@ -18,6 +19,9 @@ import SwiftUI
 
 struct SettingsView: View {
     @ObservedObject var model = Model.shared
+    @ObservedObject var divider = Tidy.shared
+    @AppStorage("hide") var hide = false
+    @AppStorage("keep") var keep = 4
     @AppStorage("button") var button = Surface.shelf.rawValue
     @AppStorage("hover") var hover = Surface.notch.rawValue
     @AppStorage("scroll") var scroll = true
@@ -34,6 +38,21 @@ struct SettingsView: View {
             Section("Permissions") {
                 permission("Accessibility", "To open an item's menu when you click it.", model.canPress) { Permissions.askPress() }
                 permission("Screen Recording", "To show each item's real icon. Pictures never leave your Mac.", model.canCapture) { Permissions.askCapture() }
+            }
+            Section("Tidy the menu bar") {
+                Toggle("Hide some icons", isOn: $hide).disabled(divider.busy || model.area == nil)
+                if hide {
+                    Stepper(value: Binding(get: { model.kept }, set: { n in keep = n; Task { await divider.place(keep: n) } }), in: 0...max(model.kept, reachable)) {
+                        HStack { Text("Icons to keep showing"); Spacer(); if divider.busy { ProgressView().controlSize(.small) } else { Text("\(model.kept)").monospacedDigit() } }
+                    }
+                    .disabled(divider.busy || divider.arranging)
+                    HStack {
+                        Text(divider.arranging ? "Hold ⌘ and drag icons in the menu bar. Those left of the | will be hidden." : "To hide a single icon, hold ⌘ and drop it on the Undernotch button.")
+                            .font(.callout).foregroundStyle(.secondary)
+                        Spacer()
+                        Button(divider.arranging ? "Done" : "Choose icons…") { divider.arranging.toggle() }.disabled(divider.busy)
+                    }
+                }
             }
             Section("Reach hidden items") {
                 Picker("Click the menu bar button", selection: $button) {
@@ -62,11 +81,14 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped).frame(width: 500, height: 620)
+        .onChange(of: hide) { _, on in _ = on; Task { await divider.update() } }
         .onChange(of: hotkey) { HotKey.update() }
         .onReceive(Timer.publish(every: 1.5, on: .main, in: .common).autoconnect()) { _ in
             model.canPress = Permissions.canPress; model.canCapture = Permissions.canCapture
         }
     }
+
+    private var reachable: Int { model.items.filter { !$0.isSystem }.count }
 
     func permission(_ title: String, _ why: String, _ on: Bool, ask: @escaping () -> Void) -> some View {
         HStack {
@@ -87,7 +109,7 @@ struct NameRow: View {
                 .background(RoundedRectangle(cornerRadius: 6).fill(Look.panel)).foregroundStyle(.white)
             TextField("Name", text: $text, prompt: Text(model.name(item))).labelsHidden()
                 .onSubmit { model.rename(item, to: text) }
-            if !item.isDrawn { Text("Behind notch").font(.callout).foregroundStyle(.secondary) }
+            if model.hidden.contains(where: { $0.id == item.id }) { Text("Hidden").font(.callout).foregroundStyle(.secondary) }
         }
         .disabled(model.icons[item.id] == nil)
     }
