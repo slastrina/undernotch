@@ -41,7 +41,7 @@ enum HotKey {
         b.imagePosition = .imageLeading
         b.target = self; b.action = #selector(clicked); b.sendAction(on: [.leftMouseUp, .rightMouseUp])
         Tidy.shared.button = { [weak self] in self?.status.button?.window.map { Coordinates.flip($0.frame) } }
-        Model.shared.ownFrames = { [Tidy.shared.button(), Tidy.shared.frame].compactMap { $0 } }
+        Model.shared.ownFrames = { [Tidy.shared.button()].compactMap { $0 } + Tidy.shared.frames }
         Model.shared.$hidden.combineLatest(Prefs.d.publisher(for: \.showCount)).receive(on: RunLoop.main).sink { hidden, show in
             b.title = show && !hidden.isEmpty ? " \(hidden.count)" : ""
             b.setAccessibilityLabel("Undernotch, \(hidden.count) hidden")

@@ -6,27 +6,49 @@ import AppKit
 @MainActor final class Tidy: ObservableObject {
     static let shared = Tidy()
     /// While arranging, the divider is a visible bar and nothing is pushed away.
-    @Published var arranging = false { didSet { if arranging != oldValue { fit() } } }
+    @Published var arranging = false { didSet { if arranging != oldValue { fit(); if !arranging { addFiller() } } } }
     @Published private(set) var busy = false
     private var item: NSStatusItem?
     private var length = Layout.dividerLength
-    /// The divider's length while a view or a menu is open.
+    /// A second blank item left of the divider. While a view is open it fills the
+    /// last stretch up to the notch, where macOS would move the divider itself
+    /// past a neighbour. The filler only ever swaps places with the divider.
+    private var filler: NSStatusItem?
+    private var fillerLength = Layout.dividerLength
+    /// Where both end on the left while a view or a menu is open.
     private var eased: CGFloat?
+    private var easedRight: CGFloat = 0
     var isEased: Bool { eased != nil && !busy }
     private var easedAt = Date.distantPast
+    private var fillerAt = Date.distantPast
     private var pressing = false
     private var before: Set<CGWindowID> = []
     /// The Undernotch button must stay to the right, or it would hide itself.
     var button: () -> CGRect? = { nil }
 
-    var frame: CGRect? { item?.button?.window.map { Coordinates.flip($0.frame) } }
+    /// The divider and its filler as one, as long as they touch.
+    var frame: CGRect? {
+        guard let a = place(of: item) else { return nil }
+        guard let b = place(of: filler), touching(a, b) else { return a }
+        return a.union(b)
+    }
+    var frames: [CGRect] { [place(of: item), place(of: filler)].compactMap { $0 } }
+
+    private func place(of i: NSStatusItem?) -> CGRect? { i?.button?.window.map { Coordinates.flip($0.frame) } }
+    private func touching(_ a: CGRect, _ b: CGRect) -> Bool { min(abs(a.minX - b.maxX), abs(b.minX - a.maxX)) < 4 }
 
     private var name: String { "Divider\(Prefs.d.integer(forKey: "dividerNumber"))" }
     private func key(_ name: String) -> String { "NSStatusItem Preferred Position \(name)" }
 
     func start() {
         guard Prefs.d.bool(forKey: "hide") else { return }
-        if Prefs.d.object(forKey: key(name)) == nil { Task { await place(keep: Prefs.d.integer(forKey: "keep")) } } else { make() }
+        if Prefs.d.object(forKey: key(name)) == nil { Task { await place(keep: Prefs.d.integer(forKey: "keep")) } } else {
+            make(); addFiller()
+            Task {   // Settings shows the count, which is wrong until macOS has sorted the divider
+                _ = await landed()
+                await Model.shared.refresh(full: false, quick: true)
+            }
+        }
     }
 
     /// Follows the switch in Settings.
@@ -47,7 +69,31 @@ import AppKit
         fit()   // macOS sorts the item into its saved place when its length changes
     }
 
-    private func remove() { if let item { NSStatusBar.system.removeStatusItem(item) }; item = nil }
+    private func remove() { removeFiller(); if let item { NSStatusBar.system.removeStatusItem(item) }; item = nil }
+
+    private func removeFiller() { if let filler { NSStatusBar.system.removeStatusItem(filler) }; filler = nil }
+
+    private func addFiller() {
+        removeFiller()
+        guard item != nil, !arranging, let at = Prefs.d.object(forKey: key(name)) as? Double else { return }
+        let n = Prefs.d.integer(forKey: "fillerNumber"), old = key("Filler\(n)"), name = "Filler\(n + 1)"
+        Prefs.d.removeObject(forKey: old)
+        Prefs.d.set(n + 1, forKey: "fillerNumber")
+        Prefs.d.set(at + 0.5, forKey: key(name))
+        let s = NSStatusBar.system.statusItem(withLength: Layout.dividerLength)
+        s.autosaveName = name
+        s.button?.setAccessibilityLabel("Undernotch divider")
+        filler = s; fillerLength = Layout.dividerLength + 1
+        s.length = fillerLength   // sorted into place by the change, like the divider
+        fillerAt = Date()
+    }
+
+    /// Puts the filler back next to the divider when an item was dropped between them.
+    func check() {
+        guard item != nil, !busy, !arranging, eased == nil, fillerAt.timeIntervalSinceNow < -2 else { return }
+        if let a = place(of: item), let b = place(of: filler), touching(a, b) { return }
+        addFiller()
+    }
 
     private func settle() async {
         try? await Task.sleep(for: .milliseconds(400))
@@ -68,26 +114,33 @@ import AppKit
             // An app that opened or quit meanwhile would have spoiled the count.
             if let f = frame, Layout.kept(Model.shared.look(), divider: f) == keep { break }
         }
+        addFiller()
     }
 
     private func search(keep: Int) async {
         var low = 0.0, high = 4000.0
         let items = Model.shared.look()
-        var guess = Layout.position(items, keep: keep)
+        var guesses: [Double] = []
+        // The place it has now works, so start from there: an item's width per item.
+        if let f = frame, let at = Prefs.d.object(forKey: key(name)) as? Double {
+            guesses.append(at + Layout.width(items, from: Layout.kept(items, divider: f), to: keep))
+        }
+        guesses.append(Layout.position(items, keep: keep))
         // After a ⌘-drag macOS has the parked items' positions as they were then,
-        // far to the left, so the second try is where the item is right now.
-        var parked = Model.shared.area.flatMap { Layout.parked(items, keep: keep, in: $0) }
+        // far to the left. That is about where the item is now.
+        if let area = Model.shared.area, let far = Layout.parked(items, keep: keep, in: area) { guesses.append(far) }
+        var guess = max(1, guesses.removeFirst()), step = 42.0
         var best: (off: Int, at: Double)?
         for _ in 0..<14 {
             guard let kept = await attempt(guess) else { break }
-            let off = abs(kept - keep);
+            let off = abs(kept - keep)
             if kept >= 0, best.map({ off < $0.off }) ?? true { best = (off, guess) }
             if off == 0 { break }
             if kept < keep { low = guess } else { high = guess }
             if high - low < 1 { break }
-            if kept > keep, low == 0 { guess = max(1, guess - 42 * Double(kept - keep)) }
-            else if kept < keep, high == 4000 { guess = parked.flatMap { $0 > low + 1 ? $0 : nil } ?? min(guess * 1.4, 3999); parked = nil }
-            else { guess = (low + high) / 2 }
+            if let i = guesses.firstIndex(where: { $0 > low + 4 && $0 < high - 4 }) { guess = guesses.remove(at: i) }
+            else if low > 0, high < 4000 { guess = (low + high) / 2 }
+            else { guess = min(max(1, guess + step * Double(keep - kept)), 3999); step *= 2 }
         }
         if let best, best.off > 0 { _ = await attempt(best.at) }
     }
@@ -100,6 +153,10 @@ import AppKit
         Prefs.d.set(Prefs.d.integer(forKey: "dividerNumber") + 1, forKey: "dividerNumber")
         Prefs.d.set(position, forKey: key(name))
         make()
+        return await landed()
+    }
+
+    private func landed() async -> Int? {
         // macOS pauses for up to half a second in the middle of moving it.
         var last: CGRect?, same = 0
         for _ in 0..<40 {
@@ -117,20 +174,25 @@ import AppKit
     func fit() {
         guard let item else { return }
         item.button?.title = arranging ? "|" : ""
-        var want = Layout.dividerLength
-        if !arranging, let eased { want = eased } else if !arranging, let area = Model.shared.area {
-            want = Layout.stretch(Model.shared.items, in: area)
-            if length >= want - 20, length <= want + 60 { return }
+        var want = Layout.dividerLength, fill = Layout.dividerLength + 1
+        if arranging { removeFiller() } else if let area = Model.shared.area {
+            if let eased { (want, fill) = Layout.eased(right: easedRight, end: eased, in: area) } else {
+                want = Layout.stretch(Model.shared.items, in: area)
+                if length >= want - 20, length <= want + 60 { want = length }
+            }
         }
+        // The one that grows goes first, so that no hidden item shows in between.
+        func fillIt() { if let filler, fill != fillerLength { fillerLength = fill; filler.length = fill } }
+        if want < length { fillIt() }
         if want != length { length = want; item.length = want }
+        fillIt()
     }
 
     /// Brings the hidden items up against the notch, since a menu opens where its
     /// item is. Called as a view opens; they go back once it and any menu close.
     func ease() {
         guard item != nil, !busy, !arranging, eased == nil, let area = Model.shared.area, let f = frame else { return }
-        let first = Model.shared.hidden.map(\.frame.minX).min() ?? f.minX
-        eased = Layout.eased(divider: f, first: first, in: area); easedAt = Date()
+        easedRight = f.maxX; eased = area.notch.maxX + 10; easedAt = Date()
         fit()
         Task {
             var quiet = 0
@@ -153,9 +215,11 @@ import AppKit
         ease()
         // A view has usually been open long enough for the move to be over.
         if easedAt.timeIntervalSinceNow > -0.8 { now = await settled(now, moving: parked && eased != nil) }
-        if drawn, !now.isDrawn, let e = eased, e > Layout.dividerLength {
-            eased = max(Layout.dividerLength, e - (area.notch.maxX + 12 - now.frame.minX)); fit()
-            now = await settled(now, moving: eased != e)
+        // Out beside the notch for a right-click; closer when it is far back in the row.
+        let least = drawn && !now.isDrawn ? area.notch.maxX + 12 : area.notch.minX - 200
+        if now.frame.minX < least, let e = eased, e < easedRight - 48 {
+            eased = min(easedRight - 48, e + (drawn ? least : area.notch.minX) - now.frame.minX); fit()
+            now = await settled(now, moving: true)
         }
         Task { try? await Task.sleep(for: .seconds(1.5)); pressing = false }
         return now
@@ -187,12 +251,14 @@ import AppKit
         }
         guard !busy else { return }
         busy = true
+        removeFiller()   // so that nothing lands between the two
         for _ in 0..<2 {
             guard let i = Scanner.now(i), i.isDrawn, let d = frame, i.frame.midX > d.midX else { break }
             await drag(from: CGPoint(x: i.frame.midX, y: i.frame.midY), to: CGPoint(x: d.minX + d.width / 5, y: i.frame.midY))
             try? await Task.sleep(for: .milliseconds(500))
         }
         busy = false
+        addFiller()
         await settle()
         if let f = frame { Prefs.d.set(Layout.kept(Model.shared.look(), divider: f), forKey: "keep") }
     }

@@ -39,13 +39,17 @@ Names the user gives are kept with a 16×16 fingerprint of the icon, since windo
   a new autosave name, because removing an item erases its saved position. macOS can pause for half a second in
   the middle of a move, so a try counts only after 0.6 s without change.
 - After a ⌘-drag macOS keeps the parked items' positions as they were then, some 700 points further out. The
-  search tries the usual place, then the parked one, then widens fast. Usually one try, up to about ten seconds.
+  search tries one item's width from where the divider is, then the usual place, then the parked one: one or two
+  tries in practice.
 - Moving another app's item takes a real ⌘-drag with the pointer. Events addressed to the item's window do nothing.
   So dropping an icon on our button makes Undernotch do a second, quick drag. This works in the sandbox too.
 - A menu opens where its item is, and hidden items are parked far left. So while a view or a menu is open the
-  divider shrinks until those items reach the notch ("eased"), and more for one far back in the row. One or two
-  may show beside the notch meanwhile. The divider's left end must stay about 100 points clear of the notch, or
-  macOS moves it past a neighbour: ends at 966 to 1016 slipped, 1060 and up never did (notch ends at 956).
+  divider shrinks until those items sit right behind the notch ("eased"), still not drawn. The divider's own left
+  end must stay about 100 points clear of the notch, or macOS moves it past a neighbour: ends at 966 to 1016
+  slipped, 1060 and up never did (notch ends at 956). A second blank item, the filler, covers that last stretch.
+  It slips too, but only past the divider, which changes nothing. Items show beside the notch only for a
+  right-click, or when one is more than 200 points left of the notch.
+- An item dropped between divider and filler would sit in the wrong place, so the filler is then made again.
 - A view opened by a click or key stays until the user closes it; one opened by the pointer goes when it leaves.
 
 ## Limits

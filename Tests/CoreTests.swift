@@ -33,19 +33,24 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(Layout.items(windows: b, extras: [], in: area).count, bar.count)
         XCTAssertEqual(Layout.items(windows: b, extras: [], in: area, pushed: 2000).count, bar.count + 1)
     }
-    func testEasedDividerEndsJustRightOfTheNotch() {
-        let length = Layout.eased(divider: CGRect(x: 561, y: 0, width: 631, height: 33), first: 316, in: area)
-        XCTAssertEqual(1192 - (length + 16), 1066)
-        XCTAssertEqual(Layout.eased(divider: CGRect(x: 300, y: 0, width: 631, height: 33), first: 100, in: area), Layout.dividerLength)
-        // Ten items, 380 wide: the first one ends up at the notch's left end.
-        XCTAssertEqual(1192 - (Layout.eased(divider: CGRect(x: 561, y: 0, width: 631, height: 33), first: 181, in: area) + 16), 771 + 380)
+    func testEasedDividerAndFillerReachTheNotch() {
+        func ends(_ right: CGFloat, _ end: CGFloat) -> [CGFloat] {
+            let e = Layout.eased(right: right, end: end, in: area)
+            return [right - e.divider - 16, right - e.divider - 16 - e.filler - 16]
+        }
+        XCTAssertEqual(ends(1192, 966), [1066, 966])
+        XCTAssertEqual(ends(1050, 966), [1026, 966])   // little room: the filler takes it
+        XCTAssertEqual(ends(1192, 1100), [1125, 1100])
     }
     func testDividerPositionCountsWidthsFromTheRight() {
         let items = Layout.items(windows: bar, extras: [], in: area)
         // Clock 162, WiFi 38, one item 38, then Battery 76 and another item 34.
         XCTAssertEqual(Layout.position(items, keep: 1), 162 + 38 + 38 + 32)
-        XCTAssertEqual(Layout.parked(items, keep: 6, in: area), 1728 - 870 + 20)
+        XCTAssertEqual(Layout.parked(items, keep: 6, in: area), 1728 - 870 + 60)
         XCTAssertNil(Layout.parked(items, keep: 7, in: area))
+        XCTAssertEqual(Layout.width(items, from: 1, to: 3), 34 + 60)
+        XCTAssertEqual(Layout.width(items, from: 3, to: 2), -60)
+        XCTAssertEqual(Layout.width(items, from: 2, to: 2), 0)
         XCTAssertEqual(Layout.position(items, keep: 2), 162 + 38 + 38 + 76 + 34 + 32)
     }
     func testShelfRows() {

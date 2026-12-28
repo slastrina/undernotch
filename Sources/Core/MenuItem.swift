@@ -95,7 +95,15 @@ enum Layout {
     static func parked(_ items: [MenuItem], keep: Int, in area: NotchArea) -> Double? {
         let own = items.filter { !$0.isSystem }
         guard keep > 0, keep <= own.count else { return nil }
-        return Double(area.screen.maxX - own[own.count - keep].frame.minX) + 20
+        return Double(area.screen.maxX - own[own.count - keep].frame.minX) + 60
+    }
+
+    /// How much further left the divider goes to keep `to` items instead of `from`.
+    static func width(_ items: [MenuItem], from: Int, to: Int) -> Double {
+        let own = Array(items.filter { !$0.isSystem }.reversed())
+        guard max(from, to) <= own.count, min(from, to) >= 0 else { return 0 }
+        let sum = own[min(from, to)..<max(from, to)].reduce(0) { $0 + Double($1.frame.width) }
+        return to > from ? sum : -sum
     }
 
     /// Items right of the divider, leaving out the system's own.
@@ -120,13 +128,14 @@ enum Layout {
         return CGRect(x: left, y: area.screen.minY, width: max(120, right - left), height: area.notch.height)
     }
 
-    /// The length that brings the items behind the divider up to the notch, the
-    /// first of them (now at `first`) no further left than the notch. The
-    /// left end stays 110 points clear of it: any closer, macOS moves the divider
-    /// past a neighbour (measured, see SPEC.md).
-    static func eased(divider: CGRect, first: CGFloat, in area: NotchArea) -> CGFloat {
-        let end = max(area.notch.maxX + 110, area.notch.minX + divider.minX - first)
-        return max(dividerLength, divider.maxX - end - 16)
+    /// The lengths of the divider and its filler that fill the bar from `end`
+    /// to `right`, with the hidden items behind them. The divider stays 110
+    /// points clear of the notch: any closer, macOS moves it past a neighbour
+    /// (measured, see SPEC.md). The filler covers the rest.
+    static func eased(right: CGFloat, end: CGFloat, in area: NotchArea) -> (divider: CGFloat, filler: CGFloat) {
+        let padding: CGFloat = 16, clear = area.notch.maxX + 110
+        let filler = max(dividerLength + 1, min(clear, right - dividerLength - padding) - end - padding)
+        return (max(dividerLength, right - end - filler - 2 * padding), filler)
     }
 
     /// Splits items into rows no wider than `width`, each kept in order.

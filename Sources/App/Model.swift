@@ -89,7 +89,7 @@ enum Surface: String, CaseIterable, Identifiable {
         if gone != hidden { hidden = gone }
         if let divider, !eased { let k = Layout.kept(next, divider: divider); if k != kept { kept = k } }
         // Nothing drawn means the bar is away, and its layout cannot be trusted.
-        if next.contains(where: \.isDrawn) { Tidy.shared.fit() }
+        if next.contains(where: \.isDrawn) { Tidy.shared.fit(); Tidy.shared.check() }
         if full { await updateIcons() }
     }
 
