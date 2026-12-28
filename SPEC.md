@@ -38,6 +38,8 @@ Names the user gives are kept with a 16×16 fingerprint of the icon, since windo
 - "Keep N icons" recreates the divider at different saved positions until N items are right of it. Each try needs
   a new autosave name, because removing an item erases its saved position. macOS can pause for half a second in
   the middle of a move, so a try counts only after 0.6 s without change.
+- After a ⌘-drag macOS keeps the parked items' positions as they were then, some 700 points further out. The
+  search tries the usual place, then the parked one, then widens fast. Usually one try, up to about ten seconds.
 - Moving another app's item takes a real ⌘-drag with the pointer. Events addressed to the item's window do nothing.
   So dropping an icon on our button makes Undernotch do a second, quick drag. This works in the sandbox too.
 - A menu opens where its item is, and hidden items are parked far left. So while a view or a menu is open the

@@ -72,18 +72,22 @@ import AppKit
 
     private func search(keep: Int) async {
         var low = 0.0, high = 4000.0
-        var guess = Layout.position(Model.shared.look(), keep: keep, button: button()?.width ?? 0)
+        let items = Model.shared.look()
+        var guess = Layout.position(items, keep: keep)
+        // After a ⌘-drag macOS has the parked items' positions as they were then,
+        // far to the left, so the second try is where the item is right now.
+        var parked = Model.shared.area.flatMap { Layout.parked(items, keep: keep, in: $0) }
         var best: (off: Int, at: Double)?
-        for _ in 0..<12 {
+        for _ in 0..<14 {
             guard let kept = await attempt(guess) else { break }
-            let off = abs(kept - keep)
+            let off = abs(kept - keep);
             if kept >= 0, best.map({ off < $0.off }) ?? true { best = (off, guess) }
             if off == 0 { break }
             if kept < keep { low = guess } else { high = guess }
             if high - low < 1 { break }
-            // Positions are roughly points from the right edge, so step before halving.
-            let step = guess + 42 * Double(keep - kept)
-            guess = step > low && step < high ? step : (low + high) / 2
+            if kept > keep, low == 0 { guess = max(1, guess - 42 * Double(kept - keep)) }
+            else if kept < keep, high == 4000 { guess = parked.flatMap { $0 > low + 1 ? $0 : nil } ?? min(guess * 1.4, 3999); parked = nil }
+            else { guess = (low + high) / 2 }
         }
         if let best, best.off > 0 { _ = await attempt(best.at) }
     }

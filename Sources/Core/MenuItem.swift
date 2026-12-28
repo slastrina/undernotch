@@ -80,14 +80,22 @@ enum Layout {
 
     /// The saved position that should put the divider left of `keep` items: how
     /// far that is from the right edge, plus about half an item (measured).
-    static func position(_ items: [MenuItem], keep: Int, button: CGFloat) -> Double {
-        var left = keep, width = button
+    /// Our own button does not count.
+    static func position(_ items: [MenuItem], keep: Int) -> Double {
+        var left = keep, width: CGFloat = 0
         for i in items.reversed() {
             if !i.isSystem { if left == 0 { break }; left -= 1 }
             width += i.frame.width
             if left == 0, !i.isSystem { break }
         }
         return Double(width) + 32
+    }
+
+    /// The same going by where the last of the `keep` items is now.
+    static func parked(_ items: [MenuItem], keep: Int, in area: NotchArea) -> Double? {
+        let own = items.filter { !$0.isSystem }
+        guard keep > 0, keep <= own.count else { return nil }
+        return Double(area.screen.maxX - own[own.count - keep].frame.minX) + 20
     }
 
     /// Items right of the divider, leaving out the system's own.

@@ -43,8 +43,10 @@ final class CoreTests: XCTestCase {
     func testDividerPositionCountsWidthsFromTheRight() {
         let items = Layout.items(windows: bar, extras: [], in: area)
         // Clock 162, WiFi 38, one item 38, then Battery 76 and another item 34.
-        XCTAssertEqual(Layout.position(items, keep: 1, button: 50), 162 + 38 + 38 + 50 + 32)
-        XCTAssertEqual(Layout.position(items, keep: 2, button: 50), 162 + 38 + 38 + 76 + 34 + 50 + 32)
+        XCTAssertEqual(Layout.position(items, keep: 1), 162 + 38 + 38 + 32)
+        XCTAssertEqual(Layout.parked(items, keep: 6, in: area), 1728 - 870 + 20)
+        XCTAssertNil(Layout.parked(items, keep: 7, in: area))
+        XCTAssertEqual(Layout.position(items, keep: 2), 162 + 38 + 38 + 76 + 34 + 32)
     }
     func testShelfRows() {
         XCTAssertEqual(Layout.rows([40, 40, 40, 90, 10], width: 100) { CGFloat($0) }, [[40, 40], [40], [90, 10]])

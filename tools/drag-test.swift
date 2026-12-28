@@ -33,12 +33,14 @@ final class D: NSObject, NSApplicationDelegate {
         post(.mouseMoved, from); await nap(60); post(.leftMouseDown, from); await nap(80)
         for i in 1...15 { post(.leftMouseDragged, from + (to - from) * CGFloat(i) / 15); await nap(16) }
         await nap(250); post(.leftMouseUp, to); await nap(20)
-        CGEvent(mouseEventSource: src, mouseType: .mouseMoved, mouseCursorPosition: home, mouseButton: .left)!.post(tap: .cghidEventTap)
+        // Without this macOS goes on believing ⌘ is held, and every later click is a ⌘-click.
+        let end = CGEvent(mouseEventSource: src, mouseType: .mouseMoved, mouseCursorPosition: home, mouseButton: .left)!
+        end.flags = []; end.post(tap: .cghidEventTap)
     }
     @MainActor func report(_ t: String) {
         let d = bar().first { $0.name.hasPrefix("Divider") }
         let where_ = items.keys.sorted().map { n in let f = items[n]!.button!.window!.frame; return "\(n) at \(Int(f.minX)) \(d.map { f.midX < $0.x + $0.w / 2 ? "hidden" : "shown" } ?? "no divider")" }
-        print(t + ":", where_.joined(separator: ", "), "| divider", d.map { "\(Int($0.x))+\(Int($0.w))" } ?? "-", "button", Int(undernotch())); fflush(stdout)
+        print(t + ":", where_.joined(separator: ", "), "| divider", d.map { "\(Int($0.x))+\(Int($0.w))" } ?? "-", "button", Int(undernotch()), CGEventSource.flagsState(.hidSystemState).contains(.maskCommand) ? "⌘ STUCK" : ""); fflush(stdout)
     }
 }
 let a = NSApplication.shared, d = D(); a.setActivationPolicy(.accessory); a.delegate = d; a.run()
