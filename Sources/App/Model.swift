@@ -43,8 +43,13 @@ enum Surface: String, CaseIterable, Identifiable {
         names = Names.set(name, for: p, in: names)
     }
 
-    /// Cheap enough for a timer: windows only unless a surface is opening.
-    func refresh(full: Bool) async {
+    /// Items whose app has been asked for a name. Asking every app takes about
+    /// half a second, so it happens once for each new item.
+    private var asked: Set<CGWindowID> = []
+
+    /// Cheap enough for a timer. `quick` never waits for other apps, for when
+    /// a view is about to open; `full` also takes new pictures.
+    func refresh(full: Bool, quick: Bool = false) async {
         guard !busy else { return }
         busy = true; defer { busy = false }
         area = NotchArea.current
@@ -53,14 +58,20 @@ enum Surface: String, CaseIterable, Identifiable {
         let own = ownFrames()
         // With a second display, that space may be its menu bar.
         let pushed: CGFloat = NSScreen.screens.count == 1 ? 2000 : 0
-        let known = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        var next: [MenuItem] = await Task.detached {
-            let (windows, extras) = Scanner.look(full: full)
-            return Layout.items(windows: windows, extras: extras, in: area, excluding: own, pushed: pushed).map { i in
-                guard i.name == nil, let k = known[i.id] else { return i }
-                var i = i; i.name = k.name; i.appPID = k.appPID; return i
+        let known = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }), asked = asked
+        var (next, answered): ([MenuItem], Bool) = await Task.detached {
+            func items(_ w: [StatusWindow], _ e: [ExtraInfo]) -> [MenuItem] {
+                Layout.items(windows: w, extras: e, in: area, excluding: own, pushed: pushed).map { i in
+                    guard let k = known[i.id], k.name != nil else { return i }
+                    var i = i; i.name = k.name; i.appPID = k.appPID; return i
+                }
             }
+            let plain = items(Scanner.windows(), [])
+            guard !quick, plain.contains(where: { $0.name == nil && !asked.contains($0.id) }) else { return (plain, false) }
+            let (windows, extras) = Scanner.look()
+            return (items(windows, extras), !extras.isEmpty)   // empty: the bar would not hold still
         }.value
+        if answered { self.asked = Set(next.map(\.id)) }
         if let only { next = next.filter { $0.isSystem || $0.name.map(only.contains) == true } }
         let divider = Tidy.shared.frame
         if next != items { items = next }
@@ -71,19 +82,21 @@ enum Surface: String, CaseIterable, Identifiable {
         if let divider, !eased { let k = Layout.kept(next, divider: divider); if k != kept { kept = k } }
         // Nothing drawn means the bar is away, and its layout cannot be trusted.
         if next.contains(where: \.isDrawn) { Tidy.shared.fit() }
-        if full {
-            let fresh = await Capture.icons(next)
-            icons.merge(fresh) { _, n in n }
-            let live = Set(next.map(\.id)); icons = icons.filter { live.contains($0.key) }
-        }
+        if full { await updateIcons() }
+    }
+
+    func updateIcons() async {
+        let fresh = await Capture.icons(items)
+        icons.merge(fresh) { _, n in n }
+        let live = Set(items.map(\.id)); icons = icons.filter { live.contains($0.key) }
     }
 
     func press(_ i: MenuItem, right: Bool = false) {
         Panels.shared.closeAll()
         guard canPress else { SettingsWindow.show(); return }
         Task {
-            let i = await Tidy.shared.bring(i)
-            DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 0.06) { Presser.press(i, right: right) }
+            let i = await Tidy.shared.bring(i, drawn: right)
+            DispatchQueue.global(qos: .userInitiated).async { Presser.press(i, right: right) }
         }
     }
 }

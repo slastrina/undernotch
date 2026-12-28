@@ -13,6 +13,7 @@ import AppKit
     /// The divider's length while a view or a menu is open.
     private var eased: CGFloat?
     var isEased: Bool { eased != nil && !busy }
+    private var easedAt = Date.distantPast
     private var pressing = false
     private var before: Set<CGWindowID> = []
     /// The Undernotch button must stay to the right, or it would hide itself.
@@ -125,7 +126,8 @@ import AppKit
     /// item is. Called as a view opens; they go back once it and any menu close.
     func ease() {
         guard item != nil, !busy, !arranging, eased == nil, let area = Model.shared.area, let f = frame else { return }
-        eased = Layout.eased(divider: f, in: area)
+        let first = Model.shared.hidden.map(\.frame.minX).min() ?? f.minX
+        eased = Layout.eased(divider: f, first: first, in: area); easedAt = Date()
         fit()
         Task {
             var quiet = 0
@@ -137,19 +139,19 @@ import AppKit
         }
     }
 
-    /// Gets a hidden item near the notch and gives back its new place.
-    func bring(_ i: MenuItem) async -> MenuItem {
+    /// Makes sure a hidden item is by the notch and gives back its place.
+    /// `drawn` asks for it to be visible, which a right-click needs.
+    func bring(_ i: MenuItem, drawn: Bool) async -> MenuItem {
         before = Scanner.dropdowns()
-        var i = i   // its frame may be seconds old
-        if let f = Scanner.windows().first(where: { $0.id == i.id })?.frame { i.frame = f }
-        guard let area = Model.shared.area, let d = frame, i.frame.midX < d.midX, !busy else { return i }
+        guard var now = Scanner.now(i) else { return i }
+        guard let area = Model.shared.area, let d = frame, now.frame.midX < d.midX, !busy else { return now }
         pressing = true
         let parked = eased == nil
         ease()
-        var now = await settled(i, moving: parked && eased != nil)
-        if let e = eased, now.frame.minX < area.notch.minX - 20 {
-            // Too far back in the row: let it come forward, as far as there is room.
-            eased = max(Layout.dividerLength, e - (area.notch.midX - now.frame.midX)); fit()
+        // A view has usually been open long enough for the move to be over.
+        if easedAt.timeIntervalSinceNow > -0.8 { now = await settled(now, moving: parked && eased != nil) }
+        if drawn, !now.isDrawn, let e = eased, e > Layout.dividerLength {
+            eased = max(Layout.dividerLength, e - (area.notch.maxX + 12 - now.frame.minX)); fit()
             now = await settled(now, moving: eased != e)
         }
         Task { try? await Task.sleep(for: .seconds(1.5)); pressing = false }
@@ -159,15 +161,15 @@ import AppKit
     /// Waits for macOS to move the item, which can take a moment to begin, and
     /// then to finish. `moving` is false when it may be in place already.
     private func settled(_ i: MenuItem, moving: Bool) async -> MenuItem {
-        var last = i.frame, same = 0, moved = !moving
-        for _ in 0..<40 {
-            try? await Task.sleep(for: .milliseconds(40))
-            guard let f = Scanner.windows().first(where: { $0.id == i.id })?.frame else { break }
-            if f != last { moved = true; same = 0 } else { same += 1 }
-            last = f
+        var last = i, same = 0, moved = !moving
+        for _ in 0..<45 {
+            try? await Task.sleep(for: .milliseconds(30))
+            guard let n = Scanner.now(i) else { break }
+            if n.frame != last.frame { moved = true; same = 0 } else { same += 1 }
+            last = n
             if same >= 5, moved { break }
         }
-        var i = i; i.frame = last; return i
+        return last
     }
 
     /// Moves an item behind the divider the way a person would, with a ⌘-drag.

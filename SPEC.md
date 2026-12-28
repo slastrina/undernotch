@@ -7,7 +7,13 @@
 - ScreenCaptureKit captures those undrawn windows with their live icon.
 - Accessibility's press action on an undrawn item opens its real menu, at the item's own x position: under
   the notch or just left of it, never where our icon is.
-- A mouse event posted to the owning process and addressed to the item's window also opens it.
+- A left mouse event posted to the owning process and addressed to the item's window also opens it, within
+  milliseconds. This is what both editions use on macOS 26. Finding the item through Accessibility means asking
+  every app, about 0.4 s when one does not answer, so that is only for macOS 14 and 15.
+- A right-click never reaches an item that is not drawn (tried: posted to the owner, to the app, through the
+  session, other event sources, a window location). It works as a real event on a drawn one. So Undernotch
+  brings the item out beside the notch first, and sends a Control-click when there is no room for that.
+- A view opens from what is already known. Pictures and names are refreshed after it shows.
 - In the App Sandbox every Accessibility call to another app fails (cannotComplete), even with permission.
   The window list, capture and addressed mouse events all work.
 
@@ -17,7 +23,7 @@
 |---|---|---|
 | Finds items | window list | window list |
 | Names | from the app, via Accessibility | "Item 3" until the user names it in Settings |
-| Opens menus | Accessibility press, else mouse event | mouse event |
+| Opens menus | mouse event (Accessibility press before macOS 26) | mouse event |
 
 Names the user gives are kept with a 16×16 fingerprint of the icon, since window ids change at every launch.
 

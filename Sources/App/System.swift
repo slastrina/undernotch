@@ -52,6 +52,12 @@ enum Scanner {
         }
     }
 
+    /// The same item where it is at this moment.
+    static func now(_ i: MenuItem) -> MenuItem? {
+        guard let w = windows().first(where: { $0.id == i.id }) else { return nil }
+        var i = i; i.frame = w.frame; i.isDrawn = w.isOnScreen; return i
+    }
+
     /// Menus, popovers and panels other apps show just below the menu bar.
     static func dropdowns() -> Set<CGWindowID> {
         let list = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] ?? []
@@ -64,9 +70,8 @@ enum Scanner {
 
     /// Windows and extras from the same moment: when the bar moved in between,
     /// names would go to the wrong items.
-    static func look(full: Bool) -> (windows: [StatusWindow], extras: [ExtraInfo]) {
+    static func look() -> (windows: [StatusWindow], extras: [ExtraInfo]) {
         var windows = windows()
-        guard full else { return (windows, []) }
         for _ in 0..<4 {
             let extras = extras().map(\.info), after = Self.windows()
             if after.map(\.frame) == windows.map(\.frame) { return (windows, extras) }
@@ -109,35 +114,51 @@ enum Scanner {
 }
 
 enum Presser {
-    /// Opens the item's own menu. Blocks for as long as some apps keep the
+    /// Opens the item's own menu. May block for as long as an app keeps its
     /// menu open, so never call it on the main thread.
     static func press(_ item: MenuItem, right: Bool) {
-        if !right {
-            let e = Scanner.extras().first { item.frame.contains(CGPoint(x: $0.info.frame.midX, y: $0.info.frame.midY)) }?.element
-            if let e {
-                let r = AXUIElementPerformAction(e, kAXPressAction as CFString)
-                // A timeout means the app is busy showing its menu.
-                if r == .success || r == .cannotComplete { return }
-            }
+        if right { item.isDrawn ? rightClick(item) : click(item, flags: .maskControl); return }
+        // Before macOS 26 apps own their items, and Accessibility is the sure way.
+        if #unavailable(macOS 26), let e = Scanner.extras().first(where: { item.frame.contains(CGPoint(x: $0.info.frame.midX, y: $0.info.frame.midY)) })?.element {
+            let r = AXUIElementPerformAction(e, kAXPressAction as CFString)
+            // A timeout means the app is busy showing its menu.
+            if r == .success || r == .cannotComplete { return }
         }
-        click(item, right: right)
+        click(item)
     }
 
-    /// A click addressed to the item's window. It works where no pointer can
-    /// reach: macOS keeps the windows it does not draw, further left.
-    static func click(_ item: MenuItem, right: Bool) {
-        let source = CGEventSource(stateID: .hidSystemState)
-        let at = CGPoint(x: item.frame.midX, y: item.frame.midY)
-        for type in right ? [CGEventType.rightMouseDown, .rightMouseUp] : [.leftMouseDown, .leftMouseUp] {
-            guard let e = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: at, mouseButton: right ? .right : .left) else { return }
-            e.setIntegerValueField(.mouseEventClickState, value: 1)
-            e.setIntegerValueField(.mouseEventWindowUnderMousePointer, value: Int64(item.id))
-            e.setIntegerValueField(.mouseEventWindowUnderMousePointerThatCanHandleThisEvent, value: Int64(item.id))
-            if let window = CGEventField(rawValue: 0x33) { e.setIntegerValueField(window, value: Int64(item.id)) }
-            e.setIntegerValueField(.eventTargetUnixProcessID, value: Int64(item.ownerPID))
+    /// A left click addressed to the item's window. It works where no pointer
+    /// can reach: macOS keeps the windows it does not draw, further left.
+    static func click(_ item: MenuItem, flags: CGEventFlags = []) {
+        for type in [CGEventType.leftMouseDown, .leftMouseUp] {
+            guard let e = event(type, item) else { return }
+            e.flags = flags
             e.postToPid(item.ownerPID)
-            usleep(50_000)
+            usleep(20_000)
         }
+    }
+
+    /// macOS passes a right-click on only when it is a real one, on an item it
+    /// draws. The pointer goes there and straight back.
+    static func rightClick(_ item: MenuItem) {
+        let home = CGEvent(source: nil)?.location
+        for type in [CGEventType.rightMouseDown, .rightMouseUp] {
+            event(type, item)?.post(tap: .cgSessionEventTap)
+            usleep(20_000)
+        }
+        if let home { CGWarpMouseCursorPosition(home) }
+    }
+
+    private static func event(_ type: CGEventType, _ item: MenuItem) -> CGEvent? {
+        let right = type == .rightMouseDown || type == .rightMouseUp
+        let e = CGEvent(mouseEventSource: CGEventSource(stateID: .hidSystemState), mouseType: type,
+                        mouseCursorPosition: CGPoint(x: item.frame.midX, y: item.frame.midY), mouseButton: right ? .right : .left)
+        e?.setIntegerValueField(.mouseEventClickState, value: 1)
+        for field in [CGEventField.mouseEventWindowUnderMousePointer, .mouseEventWindowUnderMousePointerThatCanHandleThisEvent, CGEventField(rawValue: 0x33)].compactMap({ $0 }) {
+            e?.setIntegerValueField(field, value: Int64(item.id))
+        }
+        e?.setIntegerValueField(.eventTargetUnixProcessID, value: Int64(item.ownerPID))
+        return e
     }
 }
 

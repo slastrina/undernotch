@@ -31,11 +31,16 @@ final class Panel: NSPanel {
         Task {
             defer { opening = false }
             closeAll()
-            await Model.shared.refresh(full: true)
+            await Model.shared.refresh(full: false, quick: true)
             guard let area = Model.shared.area else { SettingsWindow.show(); return }
             self.byPointer = byPointer
             present(s, area)
             Tidy.shared.ease()
+            Task {
+                await Model.shared.updateIcons()
+                try? await Task.sleep(for: .milliseconds(700))   // names need a bar that holds still
+                await Model.shared.refresh(full: false)
+            }
         }
     }
 

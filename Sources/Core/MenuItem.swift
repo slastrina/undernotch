@@ -112,11 +112,13 @@ enum Layout {
         return CGRect(x: left, y: area.screen.minY, width: max(120, right - left), height: area.notch.height)
     }
 
-    /// The length that brings the items behind the divider up to the notch. The
+    /// The length that brings the items behind the divider up to the notch, the
+    /// first of them (now at `first`) no further left than the notch. The
     /// left end stays 110 points clear of it: any closer, macOS moves the divider
     /// past a neighbour (measured, see SPEC.md).
-    static func eased(divider: CGRect, in area: NotchArea) -> CGFloat {
-        max(dividerLength, divider.maxX - (area.notch.maxX + 110) - 16)
+    static func eased(divider: CGRect, first: CGFloat, in area: NotchArea) -> CGFloat {
+        let end = max(area.notch.maxX + 110, area.notch.minX + divider.minX - first)
+        return max(dividerLength, divider.maxX - end - 16)
     }
 
     /// Splits items into rows no wider than `width`, each kept in order.

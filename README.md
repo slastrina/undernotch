@@ -19,7 +19,8 @@ It can also tidy a bar that is not full. Turn on **Hide some icons** in Settings
 choose them by hand: hold ⌘ and drop an icon on the Undernotch button, or drag it left past the notch.
 **Choose icons…** in Settings shows a | in the bar; drag icons to its right to bring them back.
 
-Click an icon for its menu, right-click to pass on a right-click. `undernotch://shelf` (or
+Click an icon for its menu, right-click to pass on a right-click. An icon too far back to fit beside the notch
+gets a Control-click instead, since macOS gives a right-click only to icons it draws. `undernotch://shelf` (or
 `strip`, `notch`, `finder`, `settings`) works from Shortcuts and scripts.
 
 Needs macOS 14 or later, a Mac with a notch, and two permissions: Accessibility (to open the

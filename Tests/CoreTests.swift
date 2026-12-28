@@ -34,9 +34,11 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(Layout.items(windows: b, extras: [], in: area, pushed: 2000).count, bar.count + 1)
     }
     func testEasedDividerEndsJustRightOfTheNotch() {
-        let length = Layout.eased(divider: CGRect(x: 561, y: 0, width: 631, height: 33), in: area)
+        let length = Layout.eased(divider: CGRect(x: 561, y: 0, width: 631, height: 33), first: 316, in: area)
         XCTAssertEqual(1192 - (length + 16), 1066)
-        XCTAssertEqual(Layout.eased(divider: CGRect(x: 300, y: 0, width: 631, height: 33), in: area), Layout.dividerLength)
+        XCTAssertEqual(Layout.eased(divider: CGRect(x: 300, y: 0, width: 631, height: 33), first: 100, in: area), Layout.dividerLength)
+        // Ten items, 380 wide: the first one ends up at the notch's left end.
+        XCTAssertEqual(1192 - (Layout.eased(divider: CGRect(x: 561, y: 0, width: 631, height: 33), first: 181, in: area) + 16), 771 + 380)
     }
     func testDividerPositionCountsWidthsFromTheRight() {
         let items = Layout.items(windows: bar, extras: [], in: area)
