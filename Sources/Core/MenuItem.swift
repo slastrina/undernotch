@@ -68,14 +68,27 @@ enum Layout {
 
     /// Items macOS left out. When nothing is drawn the whole bar is away
     /// (full screen), which says nothing about the notch. System items count
-    /// only when they were put behind the divider.
+    /// only when they were put behind the divider. What is behind it counts even
+    /// if it is drawn for a moment while its menu opens.
     static func hidden(_ items: [MenuItem], divider: CGRect? = nil) -> [MenuItem] {
         guard items.contains(where: \.isDrawn) else { return [] }
-        return items.filter { i in !i.isDrawn && (!i.isSystem || divider.map { i.frame.midX < $0.minX } == true) }
+        return items.filter { i in divider.map { i.frame.midX < $0.minX } == true || (!i.isDrawn && !i.isSystem) }
     }
 
     /// The divider's length while it hides nothing.
     static let dividerLength: CGFloat = 8
+
+    /// The saved position that should put the divider left of `keep` items: how
+    /// far that is from the right edge, plus about half an item (measured).
+    static func position(_ items: [MenuItem], keep: Int, button: CGFloat) -> Double {
+        var left = keep, width = button
+        for i in items.reversed() {
+            if !i.isSystem { if left == 0 { break }; left -= 1 }
+            width += i.frame.width
+            if left == 0, !i.isSystem { break }
+        }
+        return Double(width) + 32
+    }
 
     /// Items right of the divider, leaving out the system's own.
     static func kept(_ items: [MenuItem], divider: CGRect) -> Int {
@@ -97,6 +110,13 @@ enum Layout {
         let right = systemX ?? area.screen.maxX - 160
         let left = area.notch.maxX
         return CGRect(x: left, y: area.screen.minY, width: max(120, right - left), height: area.notch.height)
+    }
+
+    /// The length that brings the items behind the divider up to the notch. The
+    /// left end stays 110 points clear of it: any closer, macOS moves the divider
+    /// past a neighbour (measured, see SPEC.md).
+    static func eased(divider: CGRect, in area: NotchArea) -> CGFloat {
+        max(dividerLength, divider.maxX - (area.notch.maxX + 110) - 16)
     }
 
     /// Splits items into rows no wider than `width`, each kept in order.

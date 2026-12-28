@@ -33,6 +33,17 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(Layout.items(windows: b, extras: [], in: area).count, bar.count)
         XCTAssertEqual(Layout.items(windows: b, extras: [], in: area, pushed: 2000).count, bar.count + 1)
     }
+    func testEasedDividerEndsJustRightOfTheNotch() {
+        let length = Layout.eased(divider: CGRect(x: 561, y: 0, width: 631, height: 33), in: area)
+        XCTAssertEqual(1192 - (length + 16), 1066)
+        XCTAssertEqual(Layout.eased(divider: CGRect(x: 300, y: 0, width: 631, height: 33), in: area), Layout.dividerLength)
+    }
+    func testDividerPositionCountsWidthsFromTheRight() {
+        let items = Layout.items(windows: bar, extras: [], in: area)
+        // Clock 162, WiFi 38, one item 38, then Battery 76 and another item 34.
+        XCTAssertEqual(Layout.position(items, keep: 1, button: 50), 162 + 38 + 38 + 50 + 32)
+        XCTAssertEqual(Layout.position(items, keep: 2, button: 50), 162 + 38 + 38 + 76 + 34 + 50 + 32)
+    }
     func testShelfRows() {
         XCTAssertEqual(Layout.rows([40, 40, 40, 90, 10], width: 100) { CGFloat($0) }, [[40, 40], [40], [90, 10]])
         XCTAssertEqual(Layout.rows([200], width: 100) { CGFloat($0) }, [[200]])

@@ -6,7 +6,7 @@
   window, laid out further left, with "on screen" false. `CGWindowListCopyWindowInfo(.optionAll)` lists them.
 - ScreenCaptureKit captures those undrawn windows with their live icon.
 - Accessibility's press action on an undrawn item opens its real menu, at the item's own x position: under
-  the notch or just left of it, never where our icon is. So the shelf hangs right under those positions.
+  the notch or just left of it, never where our icon is.
 - A mouse event posted to the owning process and addressed to the item's window also opens it.
 - In the App Sandbox every Accessibility call to another app fails (cannotComplete), even with permission.
   The window list, capture and addressed mouse events all work.
@@ -34,8 +34,11 @@ Names the user gives are kept with a 16×16 fingerprint of the icon, since windo
   the middle of a move, so a try counts only after 0.6 s without change.
 - Moving another app's item takes a real ⌘-drag with the pointer. Events addressed to the item's window do nothing.
   So dropping an icon on our button makes Undernotch do a second, quick drag. This works in the sandbox too.
-- With many hidden items the first are past the display's left edge, where their menus would open unseen. The
-  divider shrinks while such a menu is open.
+- A menu opens where its item is, and hidden items are parked far left. So while a view or a menu is open the
+  divider shrinks until those items reach the notch ("eased"), and more for one far back in the row. One or two
+  may show beside the notch meanwhile. The divider's left end must stay about 100 points clear of the notch, or
+  macOS moves it past a neighbour: ends at 966 to 1016 slipped, 1060 and up never did (notch ends at 956).
+- A view opened by a click or key stays until the user closes it; one opened by the pointer goes when it leaves.
 
 ## Limits
 

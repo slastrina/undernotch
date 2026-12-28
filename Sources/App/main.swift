@@ -26,6 +26,7 @@ enum HotKey {
     private var bag: Set<AnyCancellable> = []
     private var hoverSince: Date?
     private let drops = DropWatch()
+    private var openAtPress: Surface?
 
     func applicationDidFinishLaunching(_ n: Notification) {
         Prefs.register()
@@ -48,7 +49,9 @@ enum HotKey {
 
         watch([.mouseMoved]) { [weak self] _ in self?.moved() }
         watch([.scrollWheel]) { [weak self] e in self?.scrolled(e) }
-        watch([.leftMouseDown, .rightMouseDown]) { _ in
+        watch([.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            // A click on the button closes by itself; closing here too would let it open again.
+            if let b = Tidy.shared.button(), b.contains(Coordinates.flip(NSEvent.mouseLocation)) { self?.openAtPress = Panels.shared.open; return }
             if Panels.shared.open != nil, !Panels.shared.contains(NSEvent.mouseLocation) { Panels.shared.closeAll() }
         }
         watch([.leftMouseDown, .leftMouseDragged, .leftMouseUp]) { [weak self] e in self?.drops.handle(e) }
@@ -88,7 +91,7 @@ enum HotKey {
         let mark = Date(); hoverSince = mark
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { [weak self] in
             guard self?.hoverSince == mark, Panels.shared.open == nil else { return }
-            Panels.shared.show(s)
+            Panels.shared.show(s, byPointer: true)
         }
     }
 
@@ -97,11 +100,15 @@ enum HotKey {
         let scale: CGFloat = e.hasPreciseScrollingDeltas ? 1 : 12
         let by = -(abs(e.scrollingDeltaX) > abs(e.scrollingDeltaY) ? e.scrollingDeltaX : e.scrollingDeltaY) * scale
         guard by != 0 else { return }
-        if Panels.shared.open == .strip { StripScroll.shared.move(by) } else if Panels.shared.open == nil, e.momentumPhase.isEmpty { Panels.shared.show(.strip) }
+        if Panels.shared.open == .strip { StripScroll.shared.move(by) } else if Panels.shared.open == nil, e.momentumPhase.isEmpty { Panels.shared.show(.strip, byPointer: true) }
     }
 
     @objc private func clicked() {
-        guard NSApp.currentEvent?.type == .rightMouseUp || NSApp.currentEvent?.modifierFlags.contains(.control) == true else { Panels.shared.toggle(Prefs.button); return }
+        guard NSApp.currentEvent?.type == .rightMouseUp || NSApp.currentEvent?.modifierFlags.contains(.control) == true else {
+            let was = openAtPress; openAtPress = nil
+            was == Prefs.button ? Panels.shared.closeAll() : Panels.shared.toggle(Prefs.button)
+            return
+        }
         let m = NSMenu()
         m.addItem(withTitle: "Settings…", action: #selector(settings), keyEquivalent: ",").target = self
         m.addItem(withTitle: "Quit Undernotch", action: #selector(NSApplication.terminate), keyEquivalent: "q")

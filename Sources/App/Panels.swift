@@ -17,9 +17,15 @@ final class Panel: NSPanel {
     private var opening = false
     var pinned = false
 
+    /// Opened by a click or a key, a view stays until the user is done with it.
+    /// Opened by the pointer alone, it goes when the pointer leaves.
+    private var byPointer = false
+
     func toggle(_ s: Surface) { open == s ? closeAll() : show(s) }
 
-    func show(_ s: Surface) {
+    func show(_ s: Surface) { show(s, byPointer: false) }
+
+    func show(_ s: Surface, byPointer: Bool) {
         guard !opening else { return }
         opening = true
         Task {
@@ -27,7 +33,9 @@ final class Panel: NSPanel {
             closeAll()
             await Model.shared.refresh(full: true)
             guard let area = Model.shared.area else { SettingsWindow.show(); return }
+            self.byPointer = byPointer
             present(s, area)
+            Tidy.shared.ease()
         }
     }
 
@@ -53,9 +61,9 @@ final class Panel: NSPanel {
         var f: CGRect
         switch s {
         case .shelf:
-            // Under the places macOS gave the items, so each real menu opens beside its icon.
-            let right = model.hidden.map(\.frame.maxX).max() ?? area.notch.midX + size.width / 2
-            f = CGRect(x: right - size.width + 4, y: bottom, width: size.width, height: size.height)
+            // Under what opened it: the notch, or our button.
+            let middle = byPointer ? area.notch.midX : Tidy.shared.button()?.midX ?? area.notch.midX
+            f = CGRect(x: middle - size.width / 2, y: bottom, width: size.width, height: size.height)
         case .notch: f = CGRect(x: area.notch.midX - size.width / 2, y: area.screen.minY, width: size.width, height: size.height)
         case .strip: f = model.strip!
         case .finder: f = CGRect(x: area.notch.midX - size.width / 2, y: bottom + 50, width: size.width, height: size.height)
@@ -71,6 +79,7 @@ final class Panel: NSPanel {
     private func tick() {
         guard let panel, let open, !pinned else { return }
         if open == .finder { if !panel.isKeyWindow { closeAll() }; return }
+        guard byPointer else { return }
         if panel.frame.insetBy(dx: -24, dy: -24).contains(NSEvent.mouseLocation) { leftAt = nil; return }
         let since = leftAt ?? Date(); leftAt = since
         if Date().timeIntervalSince(since) > (open == .notch ? 0.5 : 2.5) { closeAll() }

@@ -52,10 +52,14 @@ enum Scanner {
         }
     }
 
-    /// Whether any app shows a menu.
-    static func menuIsOpen() -> Bool {
+    /// Menus, popovers and panels other apps show just below the menu bar.
+    static func dropdowns() -> Set<CGWindowID> {
         let list = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] ?? []
-        return list.contains { $0[kCGWindowLayer as String] as? Int == Int(CGWindowLevelForKey(.popUpMenuWindow)) && $0[kCGWindowOwnerPID as String] as? pid_t != getpid() }
+        return Set(list.compactMap { w in
+            guard let layer = w[kCGWindowLayer as String] as? Int, layer > 0, w[kCGWindowOwnerPID as String] as? pid_t != getpid(),
+                  let b = w[kCGWindowBounds as String] as? NSDictionary, let f = CGRect(dictionaryRepresentation: b), f.minY > 10, f.minY < 80 else { return nil }
+            return w[kCGWindowNumber as String] as? CGWindowID
+        })
     }
 
     /// Windows and extras from the same moment: when the bar moved in between,

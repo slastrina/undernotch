@@ -9,5 +9,6 @@ iokig menu bar app (`com.iokig.undernotch`), Swift, AppKit windows with SwiftUI 
   (stays open) and `--press first|<name>`. `tools/gesture-test.swift` drives hover, scroll, hotkey and typing.
 - `tools/drag-test.swift` ⌘-drags its own icons onto the button and past the notch (it moves the pointer).
   Build with `PRODUCT_BUNDLE_IDENTIFIER=com.iokig.undernotch.dev` to keep test settings apart from the installed app.
+- `tools/button-test.swift` clicks the button and checks that its view stays open and closes.
 - Always check the sandboxed build too: Accessibility calls to other apps fail there. SPEC.md says what replaces them.
 - Commits carry the user's name only.

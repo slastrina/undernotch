@@ -10,7 +10,11 @@ import AppKit
     @Published private(set) var busy = false
     private var item: NSStatusItem?
     private var length = Layout.dividerLength
-    private var easing = false
+    /// The divider's length while a view or a menu is open.
+    private var eased: CGFloat?
+    var isEased: Bool { eased != nil && !busy }
+    private var pressing = false
+    private var before: Set<CGWindowID> = []
     /// The Undernotch button must stay to the right, or it would hide itself.
     var button: () -> CGRect? = { nil }
 
@@ -66,8 +70,8 @@ import AppKit
     }
 
     private func search(keep: Int) async {
-        var low = 0.0, high = 4000.0, guess = 100.0 + 42 * Double(keep)
-        if item != nil, let at = Prefs.d.object(forKey: key(name)) as? Double { guess = max(1, at + 42 * Double(keep - Model.shared.kept)) }
+        var low = 0.0, high = 4000.0
+        var guess = Layout.position(Model.shared.items, keep: keep, button: button()?.width ?? 0)
         var best: (off: Int, at: Double)?
         for _ in 0..<12 {
             guard let kept = await attempt(guess) else { break }
@@ -110,25 +114,60 @@ import AppKit
         guard let item else { return }
         item.button?.title = arranging ? "|" : ""
         var want = Layout.dividerLength
-        if !arranging, !easing, let area = Model.shared.area {
+        if !arranging, let eased { want = eased } else if !arranging, let area = Model.shared.area {
             want = Layout.stretch(Model.shared.items, in: area)
             if length >= want - 20, length <= want + 60 { return }
         }
         if want != length { length = want; item.length = want }
     }
 
-    /// A menu opens where its item is. With many hidden items the first ones are
-    /// past the display's left edge, so this lets them back while a menu is open.
-    func ease(for i: MenuItem) async -> MenuItem {
-        guard item != nil, !busy, let area = Model.shared.area, i.frame.minX < area.screen.minX else { return i }
-        easing = true; fit()
-        try? await Task.sleep(for: .milliseconds(700))
-        await Model.shared.refresh(full: false)
+    /// Brings the hidden items up against the notch, since a menu opens where its
+    /// item is. Called as a view opens; they go back once it and any menu close.
+    func ease() {
+        guard item != nil, !busy, !arranging, eased == nil, let area = Model.shared.area, let f = frame else { return }
+        eased = Layout.eased(divider: f, in: area)
+        fit()
         Task {
-            repeat { try? await Task.sleep(for: .seconds(1)) } while Scanner.menuIsOpen()
-            easing = false; fit()
+            var quiet = 0
+            while quiet < 2 {
+                try? await Task.sleep(for: .milliseconds(400))
+                quiet = Panels.shared.open != nil || pressing || Scanner.dropdowns().contains { !before.contains($0) } ? 0 : quiet + 1
+            }
+            eased = nil; fit()
         }
-        return Model.shared.items.first { $0.id == i.id } ?? i
+    }
+
+    /// Gets a hidden item near the notch and gives back its new place.
+    func bring(_ i: MenuItem) async -> MenuItem {
+        before = Scanner.dropdowns()
+        var i = i   // its frame may be seconds old
+        if let f = Scanner.windows().first(where: { $0.id == i.id })?.frame { i.frame = f }
+        guard let area = Model.shared.area, let d = frame, i.frame.midX < d.midX, !busy else { return i }
+        pressing = true
+        let parked = eased == nil
+        ease()
+        var now = await settled(i, moving: parked && eased != nil)
+        if let e = eased, now.frame.minX < area.notch.minX - 20 {
+            // Too far back in the row: let it come forward, as far as there is room.
+            eased = max(Layout.dividerLength, e - (area.notch.midX - now.frame.midX)); fit()
+            now = await settled(now, moving: eased != e)
+        }
+        Task { try? await Task.sleep(for: .seconds(1.5)); pressing = false }
+        return now
+    }
+
+    /// Waits for macOS to move the item, which can take a moment to begin, and
+    /// then to finish. `moving` is false when it may be in place already.
+    private func settled(_ i: MenuItem, moving: Bool) async -> MenuItem {
+        var last = i.frame, same = 0, moved = !moving
+        for _ in 0..<40 {
+            try? await Task.sleep(for: .milliseconds(40))
+            guard let f = Scanner.windows().first(where: { $0.id == i.id })?.frame else { break }
+            if f != last { moved = true; same = 0 } else { same += 1 }
+            last = f
+            if same >= 5, moved { break }
+        }
+        var i = i; i.frame = last; return i
     }
 
     /// Moves an item behind the divider the way a person would, with a ⌘-drag.

@@ -64,9 +64,11 @@ enum Surface: String, CaseIterable, Identifiable {
         if let only { next = next.filter { $0.isSystem || $0.name.map(only.contains) == true } }
         let divider = Tidy.shared.frame
         if next != items { items = next }
-        let gone = Layout.hidden(next, divider: divider)
+        // The bar shifts while a view is open; what it lists should not.
+        let parked = Set(hidden.map(\.id)), eased = Tidy.shared.isEased
+        let gone = eased ? next.filter { parked.contains($0.id) } : Layout.hidden(next, divider: divider)
         if gone != hidden { hidden = gone }
-        if let divider { let k = Layout.kept(next, divider: divider); if k != kept { kept = k } }
+        if let divider, !eased { let k = Layout.kept(next, divider: divider); if k != kept { kept = k } }
         // Nothing drawn means the bar is away, and its layout cannot be trusted.
         if next.contains(where: \.isDrawn) { Tidy.shared.fit() }
         if full {
@@ -80,7 +82,7 @@ enum Surface: String, CaseIterable, Identifiable {
         Panels.shared.closeAll()
         guard canPress else { SettingsWindow.show(); return }
         Task {
-            let i = await Tidy.shared.ease(for: i)
+            let i = await Tidy.shared.bring(i)
             DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 0.06) { Presser.press(i, right: right) }
         }
     }
