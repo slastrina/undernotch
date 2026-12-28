@@ -22,7 +22,7 @@ final class D: NSObject, NSApplicationDelegate {
         }
         Task { @MainActor in
             await nap(1500); report("start")
-            await drag("A", to: undernotch()); await nap(3500); report("A dropped on the button")
+            await drag("A", to: undernotch()); await nap(CommandLine.arguments.count > 1 ? 7500 : 3500); report("A dropped on the button")
             await drag("B", to: 640); await nap(1200); report("B dragged past the notch")
             exit(0)
         }

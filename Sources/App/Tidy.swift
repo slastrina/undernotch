@@ -51,7 +51,8 @@ import AppKit
 
     private func settle() async {
         try? await Task.sleep(for: .milliseconds(400))
-        await Model.shared.refresh(full: true)
+        await Model.shared.refresh(full: false, quick: true)
+        Task { await Model.shared.refresh(full: true) }
     }
 
     /// Moves the divider so that `keep` items stay to its right. macOS sorts
@@ -60,19 +61,18 @@ import AppKit
     func place(keep: Int) async {
         guard !busy else { return }
         busy = true; defer { busy = false }
-        await Model.shared.refresh(full: false)
-        let keep = min(keep, Model.shared.items.filter { !$0.isSystem }.count)
+        let keep = min(keep, Model.shared.look().filter { !$0.isSystem }.count)
         for _ in 0..<2 {
             await search(keep: keep)
             await settle()
             // An app that opened or quit meanwhile would have spoiled the count.
-            if Model.shared.kept == keep { break }
+            if let f = frame, Layout.kept(Model.shared.look(), divider: f) == keep { break }
         }
     }
 
     private func search(keep: Int) async {
         var low = 0.0, high = 4000.0
-        var guess = Layout.position(Model.shared.items, keep: keep, button: button()?.width ?? 0)
+        var guess = Layout.position(Model.shared.look(), keep: keep, button: button()?.width ?? 0)
         var best: (off: Int, at: Double)?
         for _ in 0..<12 {
             guard let kept = await attempt(guess) else { break }
@@ -103,9 +103,8 @@ import AppKit
             guard let f = frame, f.width > length else { continue }
             same = f == last ? same + 1 : 0; last = f
             guard same >= 10 else { continue }
-            await Model.shared.refresh(full: false)
             if let b = button(), b.midX < f.midX { return -1 }
-            return Layout.kept(Model.shared.items, divider: f)
+            return Layout.kept(Model.shared.look(), divider: f)
         }
         return nil
     }
@@ -174,26 +173,24 @@ import AppKit
 
     /// Moves an item behind the divider the way a person would, with a ⌘-drag.
     /// macOS offers no other way to move another app's item.
-    func hide(_ id: CGWindowID) async {
+    func hide(_ i: MenuItem) async {
         guard Permissions.canPress else { SettingsWindow.show(); return }
         arranging = false
         if item == nil {
             // First use: put the divider left of everything that shows now.
-            await Model.shared.refresh(full: false)
-            await place(keep: Model.shared.items.filter { $0.isDrawn && !$0.isSystem }.count)
+            await place(keep: Model.shared.look().filter { $0.isDrawn && !$0.isSystem }.count)
             Prefs.d.set(true, forKey: "hide")
         }
         guard !busy else { return }
         busy = true
         for _ in 0..<2 {
-            await Model.shared.refresh(full: false)
-            guard let i = Model.shared.items.first(where: { $0.id == id }), i.isDrawn, let d = frame, i.frame.midX > d.midX else { break }
+            guard let i = Scanner.now(i), i.isDrawn, let d = frame, i.frame.midX > d.midX else { break }
             await drag(from: CGPoint(x: i.frame.midX, y: i.frame.midY), to: CGPoint(x: d.minX + d.width / 5, y: i.frame.midY))
             try? await Task.sleep(for: .milliseconds(500))
         }
         busy = false
         await settle()
-        Prefs.d.set(Model.shared.kept, forKey: "keep")
+        if let f = frame { Prefs.d.set(Layout.kept(Model.shared.look(), divider: f), forKey: "keep") }
     }
 
     private func drag(from: CGPoint, to: CGPoint) async {
@@ -216,7 +213,7 @@ import AppKit
 
 /// Watches for a menu bar item being ⌘-dragged onto the Undernotch button.
 @MainActor final class DropWatch {
-    private var dragged: CGWindowID?
+    private var dragged: MenuItem?
     /// Where the button was when the drag began: macOS moves it aside to make room.
     private var target = CGRect.zero
     private(set) var over = false { didSet { if over != oldValue { changed(over) } } }
@@ -230,16 +227,15 @@ import AppKit
             guard e.modifierFlags.contains(.command), !Tidy.shared.busy, let b = Tidy.shared.button() else { return }
             guard let area = Model.shared.area, area.screen.contains(at), at.y < area.notch.maxY else { return }
             // Looked up now, since the last regular look may be seconds old.
-            dragged = Layout.items(windows: Scanner.windows(), extras: [], in: area, excluding: Model.shared.ownFrames())
-                .first { $0.isDrawn && $0.isMovable && $0.frame.contains(at) }?.id
+            dragged = Model.shared.look().first { $0.isDrawn && $0.isMovable && $0.frame.contains(at) }
             target = b
         case .leftMouseDragged: if dragged != nil { over = target.contains(at) }
         case .leftMouseUp:
-            guard let id = dragged else { return }
+            guard let item = dragged else { return }
             dragged = nil
             let hit = target.contains(at); over = false
             guard hit else { return }
-            Task { try? await Task.sleep(for: .milliseconds(450)); await Tidy.shared.hide(id) }
+            Task { try? await Task.sleep(for: .milliseconds(450)); await Tidy.shared.hide(item) }
         default: break
         }
     }

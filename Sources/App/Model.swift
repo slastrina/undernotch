@@ -43,6 +43,15 @@ enum Surface: String, CaseIterable, Identifiable {
         names = Names.set(name, for: p, in: names)
     }
 
+    /// With a second display, the space left of this one may be its menu bar.
+    private var pushed: CGFloat { NSScreen.screens.count == 1 ? 2000 : 0 }
+
+    /// The items as they are at this moment, without waiting for a refresh.
+    func look() -> [MenuItem] {
+        guard let area else { return [] }
+        return Layout.items(windows: Scanner.windows(), extras: [], in: area, excluding: ownFrames(), pushed: pushed)
+    }
+
     /// Items whose app has been asked for a name. Asking every app takes about
     /// half a second, so it happens once for each new item.
     private var asked: Set<CGWindowID> = []
@@ -50,14 +59,13 @@ enum Surface: String, CaseIterable, Identifiable {
     /// Cheap enough for a timer. `quick` never waits for other apps, for when
     /// a view is about to open; `full` also takes new pictures.
     func refresh(full: Bool, quick: Bool = false) async {
-        guard !busy else { return }
-        busy = true; defer { busy = false }
+        guard quick || !busy else { return }
+        if !quick { busy = true }
+        defer { if !quick { busy = false } }
         area = NotchArea.current
         canPress = Permissions.canPress; canCapture = Permissions.canCapture
         guard let area else { items = []; hidden = []; return }
-        let own = ownFrames()
-        // With a second display, that space may be its menu bar.
-        let pushed: CGFloat = NSScreen.screens.count == 1 ? 2000 : 0
+        let own = ownFrames(), pushed = pushed
         let known = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }), asked = asked
         var (next, answered): ([MenuItem], Bool) = await Task.detached {
             func items(_ w: [StatusWindow], _ e: [ExtraInfo]) -> [MenuItem] {
