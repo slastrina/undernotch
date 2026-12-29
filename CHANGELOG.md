@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [1.1.1] - 2026-12-29
 
 - Fixed: black text beside a coloured icon, such as Tokenrunway's "78%" when a limit runs low, could not be read in the views.
 
