@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [1.2.0] - 2026-12-29
 
 - A first start window: allow the permissions, choose how to open Undernotch, and try hiding an icon and bringing it back. **How Undernotch Works…** in the button's right-click menu shows it again.
 - The guide's last page shows the other iokig apps for the Mac.
