@@ -10,8 +10,7 @@ func click(_ p: CGPoint, right: Bool = false) {
         CGEvent(mouseEventSource: src, mouseType: t, mouseCursorPosition: p, mouseButton: right ? .right : .left)!.post(tap: .cghidEventTap); usleep(40_000) }
 }
 for (n, right) in [(0, false), (1, false), (0, true), (1, true)] {
-    let b = ws().filter { $0["kCGWindowName"] as? String == "Undernotch" && $0["kCGWindowLayer"] as? Int == 25 }.map(rect).max { $0.minX < $1.minX }!
-    click(CGPoint(x: b.midX, y: 16)); let t = Date()
+    click(CGPoint(x: undernotchButton().mid, y: 16)); let t = Date()
     while view() == nil, Date().timeIntervalSince(t) < 2 { usleep(10_000) }
     print(String(format: "view open after %.2f s", Date().timeIntervalSince(t))); usleep(700_000)
     guard let v = view() else { print("no view"); continue }

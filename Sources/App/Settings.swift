@@ -36,7 +36,7 @@ struct SettingsView: View {
                 Text("This Mac has no display with a notch turned on, so nothing is hidden behind one.")
             }
             Section("Permissions") {
-                permission("Accessibility", "To open an item's menu when you click it.", model.canPress) { Permissions.askPress() }
+                permission("Accessibility", "To find your menu bar icons and open their menus.", model.canPress) { Permissions.askPress() }
                 permission("Screen Recording", "To show each item's real icon. Pictures never leave your Mac.", model.canCapture) { Permissions.askCapture() }
             }
             Section("Tidy the menu bar") {
@@ -68,7 +68,7 @@ struct SettingsView: View {
                 Toggle("Show how many items are hidden", isOn: $showCount)
             }
             Section("Names") {
-                if model.items.isEmpty { Text("No menu bar items found").foregroundStyle(.secondary) }
+                if model.items.isEmpty { Text(model.canPress ? "No menu bar items found" : "Allow Accessibility to see them here").foregroundStyle(.secondary) }
                 ForEach(model.items.filter { !$0.isSystem }) { i in NameRow(item: i) }
                 Text("Names appear in the notch panel and the finder.").font(.callout).foregroundStyle(.secondary)
             }
@@ -84,7 +84,7 @@ struct SettingsView: View {
         .onChange(of: hide) { _, on in _ = on; Task { await divider.update() } }
         .onChange(of: hotkey) { HotKey.update() }
         .onReceive(Timer.publish(every: 1.5, on: .main, in: .common).autoconnect()) { _ in
-            model.canPress = Permissions.canPress; model.canCapture = Permissions.canCapture
+            if model.canPress != Permissions.canPress || model.canCapture != Permissions.canCapture { Task { await model.refresh(full: true); await divider.start() } }
         }
     }
 
@@ -111,6 +111,5 @@ struct NameRow: View {
                 .onSubmit { model.rename(item, to: text) }
             if model.hidden.contains(where: { $0.id == item.id }) { Text("Hidden").font(.callout).foregroundStyle(.secondary) }
         }
-        .disabled(model.icons[item.id] == nil)
     }
 }

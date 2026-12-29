@@ -7,10 +7,13 @@ iokig menu bar app (`com.iokig.undernotch`), Swift, AppKit windows with SwiftUI 
 - To see it work: `swiftc -o build/demo tools/demo-items.swift && build/demo 60 &`, then run the app
   binary from a terminal that has Accessibility and Screen Recording, with `--show shelf|strip|notch|finder|settings`
   (stays open) and `--press first|<name>`. `tools/gesture-test.swift` drives hover, scroll, hotkey and typing.
+- Tools that read the bar are built with `tools/bar.swift`; `tools/button-test.swift` shows how.
 - `tools/drag-test.swift` ⌘-drags its own icons onto the button and past the notch (it moves the pointer).
   Build with `PRODUCT_BUNDLE_IDENTIFIER=com.iokig.undernotch.dev` to keep test settings apart from the installed app.
 - `tools/button-test.swift` clicks the button and checks that its view stays open and closes.
 - `tools/click-items.swift` prints how its icons were clicked; `tools/click-test.swift` clicks them through a view,
-  left and right, and times it. Test right-clicks separately: macOS treats them differently.
-- Always check the sandboxed build too: Accessibility calls to other apps fail there. SPEC.md says what replaces them.
+  left and right, and times it.
+- Quit the installed copy first: two dividers push each other's icons around.
+- The repository is public. No keys, names of private apps or screenshots of a real menu bar.
+- Release: raise `MARKETING_VERSION`, add a CHANGELOG section, `tools/release.sh`, then the steps it prints.
 - Commits carry the user's name only.

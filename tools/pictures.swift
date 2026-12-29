@@ -1,5 +1,5 @@
-// Sets the views in store/views (real window captures, see SPEC.md) on a drawn desktop:
-// swift tools/store-shots.swift  ->  store/screenshots/*.jpg at 2880×1800
+// Sets the views in pictures/views (real window captures, see SPEC.md) on a drawn desktop:
+// swift tools/pictures.swift  ->  pictures/shots/*.jpg at 2880×1800
 import AppKit
 func c(_ h: UInt32, _ a: CGFloat = 1) -> NSColor { NSColor(srgbRed: CGFloat(h >> 16 & 255) / 255, green: CGFloat(h >> 8 & 255) / 255, blue: CGFloat(h & 255) / 255, alpha: a) }
 let W: CGFloat = 2880, H: CGFloat = 1800
@@ -33,10 +33,10 @@ func shot(_ file: String, _ title: String, _ line: String, _ ground: [UInt32], b
     c(0x000000).setFill(); NSBezierPath(roundedRect: box(notch.x, -60, notch.w, bar + 60), xRadius: 36, yRadius: 36).fill()
     draw()
     text(title, 150, 1310, 128, .bold); text(line, 156, 1490, 60, .medium, c(0xFFFFFF, 0.94))
-    try! r.representation(using: .jpeg, properties: [.compressionFactor: 0.93])!.write(to: URL(fileURLWithPath: "store/screenshots/\(file).jpg"))
+    try! r.representation(using: .jpeg, properties: [.compressionFactor: 0.93])!.write(to: URL(fileURLWithPath: "pictures/shots/\(file).jpg"))
 }
 func view(_ n: String, _ x: CGFloat, _ y: CGFloat, _ s: CGFloat) {
-    let i = NSImage(contentsOfFile: "store/views/\(n).png")!.representations[0]
+    let i = NSImage(contentsOfFile: "pictures/views/\(n).png")!.representations[0]
     NSGraphicsContext.saveGraphicsState(); let sh = NSShadow(); sh.shadowColor = c(0, 0.4); sh.shadowBlurRadius = 60; sh.shadowOffset = NSSize(width: 0, height: -18); if n != "strip" { sh.set() }
     i.draw(in: box(x, y, CGFloat(i.pixelsWide) * s, CGFloat(i.pixelsHigh) * s), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
     NSGraphicsContext.restoreGraphicsState()
@@ -44,7 +44,7 @@ func view(_ n: String, _ x: CGFloat, _ y: CGFloat, _ s: CGFloat) {
 let warm: [UInt32] = [0xD9583B, 0xF6B08A, 0x8F2F3C, 0x4A1C33], sea: [UInt32] = [0x176B87, 0x86C8BC, 0x0F4C64, 0x0B2F44]
 let plum: [UInt32] = [0x6B2D5C, 0xF0A07C, 0x4A1C48, 0x2B1130], ink: [UInt32] = [0x2C3E7A, 0xF2B880, 0x1E2B5C, 0x131B3D], brick: [UInt32] = [0xB23A48, 0xF7B48E, 0x7A2233, 0x43142A]
 let mid = notch.x + notch.w / 2
-shot("1-shelf", "Your hidden icons, back", "The notch hides menu bar items. Undernotch shows them again.", warm) { view("shelf", mid - 720 * k / 2, bar + 24, k) }
+shot("1-shelf", "Your hidden icons, back", "One click on the menu bar button, and there they are.", warm) { view("shelf", W - 860 - 720 * k / 2, bar + 24, k) }
 shot("2-notch", "Point at the notch", "It opens into a grid of your icons. Name any of them.", sea) { view("notch", mid - 736 * k / 2, 0, k) }
 shot("3-strip", "Scroll the menu bar", "Every icon you have, left and right.", plum, button: false) { view("strip", notch.x + notch.w - 1, 0, bar / 64) }
 shot("4-finder", "Type a few letters", "Press Control-Option-Space, then Return to open the menu.", ink) { view("finder", 1000, 250, 1.3) }

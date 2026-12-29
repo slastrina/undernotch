@@ -25,7 +25,7 @@ enum HotKey {
     private var watchers: [Any] = []
     private var bag: Set<AnyCancellable> = []
     private var hoverSince: Date?
-    private let drops = DropWatch()
+    private var drops: DropWatch { Model.shared.drops }
     private var openAtPress: Surface?
 
     func applicationDidFinishLaunching(_ n: Notification) {
@@ -41,7 +41,6 @@ enum HotKey {
         b.imagePosition = .imageLeading
         b.target = self; b.action = #selector(clicked); b.sendAction(on: [.leftMouseUp, .rightMouseUp])
         Tidy.shared.button = { [weak self] in self?.status.button?.window.map { Coordinates.flip($0.frame) } }
-        Model.shared.ownFrames = { [Tidy.shared.button()].compactMap { $0 } + Tidy.shared.frames }
         Model.shared.$hidden.combineLatest(Prefs.d.publisher(for: \.showCount)).receive(on: RunLoop.main).sink { hidden, show in
             b.title = show && !hidden.isEmpty ? " \(hidden.count)" : ""
             b.setAccessibilityLabel("Undernotch, \(hidden.count) hidden")
@@ -54,20 +53,20 @@ enum HotKey {
             if let b = Tidy.shared.button(), b.contains(Coordinates.flip(NSEvent.mouseLocation)) { self?.openAtPress = Panels.shared.open; return }
             if Panels.shared.open != nil, !Panels.shared.contains(NSEvent.mouseLocation) { Panels.shared.closeAll() }
         }
-        watch([.leftMouseDown, .leftMouseDragged, .leftMouseUp]) { [weak self] e in self?.drops.handle(e) }
+        watch([.leftMouseDown, .leftMouseDragged, .leftMouseUp, .flagsChanged]) { [weak self] e in self?.drops.handle(e) }
         drops.changed = { over in
             b.image = NSImage(systemSymbolName: over ? "tray.and.arrow.down.fill" : "chevron.down.square", accessibilityDescription: "Undernotch")
             b.contentTintColor = over ? NSColor(Look.accent) : nil
         }
         HotKey.update()
-        Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { _ in MainActor.assumeIsolated { _ = Task { await Model.shared.refresh(full: false) } } }.tolerance = 1
-        Task { await Model.shared.refresh(full: true); Tidy.shared.start() }
+        Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { _ in MainActor.assumeIsolated { _ = Task { await Model.shared.refresh(); await Model.shared.learn() } } }.tolerance = 1
+        Task { await Model.shared.refresh(full: true); await Tidy.shared.start(); await Model.shared.learn() }
 
         let args = CommandLine.arguments
         if args.contains("--demo-only") { Model.shared.only = ["Weather", "Clipboard", "Backups", "Microphone", "Passwords", "Downloads", "Timer", "Notes", "Battery", "WiFi", "Clock", "Calendar", "Messages", "VPN", "Display", "Usage", "Coffee"] }
         if let i = args.firstIndex(of: "--show"), args.count > i + 1 {   // for tests and screenshots
             Panels.shared.pinned = true
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { args[i + 1] == "settings" ? SettingsWindow.show() : Surface(rawValue: args[i + 1]).map(Panels.shared.show) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { args[i + 1] == "settings" ? SettingsWindow.show() : Surface(rawValue: args[i + 1]).map(Panels.shared.show) }
         } else if !Prefs.d.bool(forKey: "welcomed") || !Permissions.canPress {
             Prefs.d.set(true, forKey: "welcomed"); SettingsWindow.show()
         }

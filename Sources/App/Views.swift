@@ -12,8 +12,8 @@ struct ItemIcon: View {
     var maxWidth: CGFloat = 200
     var body: some View {
         if let icon = model.icons[item.id] {
-            Image(nsImage: icon.image).resizable().interpolation(.high).scaledToFit()
-                .frame(width: min(icon.image.size.width, maxWidth), height: min(icon.image.size.height, 33))
+            Image(nsImage: icon).resizable().interpolation(.high).scaledToFit()
+                .frame(width: min(icon.size.width, maxWidth), height: min(icon.size.height, 33))
         } else if let pid = item.appPID, let app = NSRunningApplication(processIdentifier: pid)?.icon {
             Image(nsImage: app).resizable().frame(width: 18, height: 18)
         } else {
@@ -66,7 +66,7 @@ struct NothingHidden: View {
 struct ShelfView: View {
     @ObservedObject var model = Model.shared
     var body: some View {
-        let rows = Layout.rows(model.hidden, width: 640) { max(34, model.icons[$0.id]?.image.size.width ?? 0) + 10 }
+        let rows = Layout.rows(model.hidden, width: 640) { max(34, model.icons[$0.id]?.size.width ?? 0) + 10 }
         VStack(alignment: .trailing, spacing: 2) {
             if model.hidden.isEmpty { NothingHidden() }
             ForEach(rows, id: \.first?.id) { row in
@@ -121,7 +121,7 @@ struct StripView: View {
     @ObservedObject var scroll = StripScroll.shared
     let size: CGSize
     var body: some View {
-        let items = model.strip.map { Layout.stripItems(model.items, strip: $0) } ?? []
+        let items = Layout.stripItems(model.items)
         HStack(spacing: 0) {
             arrow("chevron.left", "Scroll left", -120)
             GeometryReader { g in
@@ -178,7 +178,7 @@ struct FinderView: View {
         return Array(Finder.rank(all, query: query, name: model.name, hidden: { off.contains($0.id) }).prefix(8))
     }
     var body: some View {
-        let hits = hits
+        let hits = hits, off = Set(model.hidden.map(\.id))
         VStack(spacing: 2) {
             TextField("Find a menu bar item", text: $query)
                 .textFieldStyle(.plain).font(.system(size: 20)).focused($focused)
@@ -196,7 +196,7 @@ struct FinderView: View {
                         ItemIcon(item: i, maxWidth: 70).frame(width: 74)
                         Text(model.name(i)).font(.system(size: 14, weight: .medium)).lineLimit(1)
                         Spacer()
-                        if !i.isDrawn { Text("Hidden").font(.system(size: 12)).foregroundStyle(.white.opacity(0.75)) }
+                        if off.contains(i.id) { Text("Hidden").font(.system(size: 12)).foregroundStyle(.white.opacity(0.75)) }
                     }
                     .padding(.trailing, 12).frame(height: 38).contentShape(Rectangle())
                     .background(RoundedRectangle(cornerRadius: 8).fill(n == pick ? Color(red: 0.62, green: 0.22, blue: 0.13) : .clear))

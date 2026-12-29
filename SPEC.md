@@ -1,65 +1,48 @@
 # Undernotch: design
 
-## What macOS does (measured on a 16-inch MacBook Pro, macOS 26.6.2, 27 December 2026)
+## What macOS 27 does (measured on a 16-inch MacBook Pro, macOS 27.3.1, 29 December 2026)
 
-- Status items have windows on the status level, owned by Control Center. Items that do not fit keep their
-  window, laid out further left, with "on screen" false. `CGWindowListCopyWindowInfo(.optionAll)` lists them.
-- ScreenCaptureKit captures those undrawn windows with their live icon.
-- Accessibility's press action on an undrawn item opens its real menu, at the item's own x position: under
-  the notch or just left of it, never where our icon is.
-- A left mouse event posted to the owning process and addressed to the item's window also opens it, within
-  milliseconds. This is what both editions use on macOS 26. Finding the item through Accessibility means asking
-  every app, about 0.4 s when one does not answer, so that is only for macOS 14 and 15.
-- A right-click never reaches an item that is not drawn (tried: posted to the owner, to the app, through the
-  session, other event sources, a window location). It works as a real event on a drawn one. So Undernotch
-  brings the item out beside the notch first, and sends a Control-click when there is no room for that.
-- A view opens from what is already known. Pictures and names are refreshed after it shows.
-- In the App Sandbox every Accessibility call to another app fails (cannotComplete), even with permission.
-  The window list, capture and addressed mouse events all work.
+- One process, MenuBarAgent, draws the whole bar in one window. Items no longer have windows of their own, which is
+  what Undernotch used on macOS 26. Version 1.0 needs macOS 27; the older code is in the history (340d365, c964334).
+- Icons that do not fit go behind a « button. MenuBarAgent still lists them through Accessibility, all ending
+  where the « ends, in their order from left to right. Reading the bar takes about 25 ms.
+- **Pressing a hidden item there opens its own menu, beside the notch, while it stays hidden.** Asking the item's own
+  app does not work: apps stop listing an item once it is hidden, and saved references to it fail.
+- Each listed item belongs to its app's process, so its name is known.
+- Right-clicks have no Accessibility action. Undernotch opens the «, sends a real right-click, and closes the « once the
+  menu is gone.
+- Pressing « lays the hidden items out left of the notch, over the app's menus, and it stays that way until pressed
+  again. Items that would not fit there are not listed at all, so some 18 hidden icons is the most it can show.
+- Capturing MenuBarAgent's window gives the bar on a clear background, and each icon is cut out of that. A hidden icon
+  is drawn nowhere, so its picture is taken by opening the « for a moment, once for each new icon. The app's
+  menus need about 0.7 s to fade out first. Later changes to a hidden icon do not show until the « opens again.
+- During a ⌘-drag MenuBarAgent lists only the item being dragged. The layout from before the drag is used.
+- In the App Sandbox every one of these calls fails, so there can be no App Store edition with these views.
 
-## One code base, two editions
+## Hiding items by choice (`Tidy.swift`)
 
-| | Direct (Developer ID) | App Store (sandboxed) |
-|---|---|---|
-| Finds items | window list | window list |
-| Names | from the app, via Accessibility | "Item 3" until the user names it in Settings |
-| Opens menus | mouse event (Accessibility press before macOS 26) | mouse event |
+- Our own blank status item, the divider, is made so long that nothing left of it fits beside the notch.
+  macOS then puts those items behind the «, where they look like any other overflow.
+- It should be no longer than needed: a long divider takes room from the hidden items when the « opens, and macOS
+  stops listing those that lose out. It starts 76 points short of the room and grows if an icon still shows.
+  At half the display's width macOS drops the divider altogether.
+- "Keep N icons" recreates the divider at different saved positions (`NSStatusItem Preferred Position …`) until N icons
+  are right of it. macOS needs up to 0.75 s to place an item, with a pause on the way, and only a change of length
+  puts it in its final place.
+- macOS remembers the place of every autosave name, even after the app's settings are deleted. So each try gets
+  a name that was never used before.
+- Moving another app's item takes a real ⌘-drag with the pointer. So dropping an icon on our button makes Undernotch
+  do a second, quick drag to the far side of the notch. That drag must end with a mouse event without ⌘, or
+  macOS goes on believing the key is held.
+- One app's items are told apart only by their order, so their ids change when they are moved.
 
-Names the user gives are kept with a 16×16 fingerprint of the icon, since window ids change at every launch.
+## Views
 
-## Hiding items by choice (`Tidy.swift`, measured 28 December 2026)
-
-- Our own invisible status item, the divider, is stretched so everything left of it is laid out past the notch
-  and not drawn. Those items look exactly like overflow, so every view works on them unchanged.
-- **The divider must be wider than the room between the notch and Control Center.** At widths that could still
-  fit there, macOS moves it to the right past other items; wider than that, it keeps its place in the order.
-- Changing the length makes macOS sort it again by its saved position (`NSStatusItem Preferred Position …`),
-  so the length only changes when it has to.
-- "Keep N icons" recreates the divider at different saved positions until N items are right of it. Each try needs
-  a new autosave name, because removing an item erases its saved position. macOS can pause for half a second in
-  the middle of a move, so a try counts only after 0.6 s without change.
-- After a ⌘-drag macOS keeps the parked items' positions as they were then, some 700 points further out. The
-  search tries one item's width from where the divider is, then the usual place, then the parked one: one or two
-  tries in practice.
-- Moving another app's item takes a real ⌘-drag with the pointer. Events addressed to the item's window do nothing.
-  So dropping an icon on our button makes Undernotch do a second, quick drag. This works in the sandbox too.
-- A menu opens where its item is, and hidden items are parked far left. So while a view or a menu is open the
-  divider shrinks until those items sit right behind the notch ("eased"), still not drawn. The divider's own left
-  end must stay about 100 points clear of the notch, or macOS moves it past a neighbour: ends at 966 to 1016
-  slipped, 1060 and up never did (notch ends at 956). A second blank item, the filler, covers that last stretch.
-  It slips too, but only past the divider, which changes nothing. Items show beside the notch only for a
-  right-click, or when one is more than 200 points left of the notch.
-- An item dropped between divider and filler would sit in the wrong place, so the filler is then made again.
-- A view opened by a click or key stays until the user closes it; one opened by the pointer goes when it leaves.
+- A view opens from what is already known; pictures are refreshed after it shows.
+- Opened by a click or key it stays until the user closes it. Opened by the pointer, it goes when the pointer leaves.
+- The strip is a picture over the real bar. macOS has no way to scroll the real one.
 
 ## Limits
 
-- Hiding needs the notched display. With an external display attached it is untested: its menu bar may show a gap.
-
-- macOS 27 is untested. It reportedly draws the whole bar as one window and adds its own « overflow button; if
-  there are no item windows, Undernotch finds nothing.
-- The strip is a picture over the real bar. macOS has no way to scroll the real one. Menus of hidden items
-  opened from it appear by the notch.
+- Only the notched display. With an external display attached it is untested.
 - Icons that draw over their whole background keep it. One-colour dark icons are turned white.
-- Nothing is listed while the menu bar is away in full screen.
-- The mouse event uses one undocumented event field (0x33, the target window). See STORES.md.

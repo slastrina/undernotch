@@ -18,93 +18,111 @@ enum Surface: String, CaseIterable, Identifiable {
     static let shared = Model()
     @Published var items: [MenuItem] = []
     @Published var hidden: [MenuItem] = []
-    @Published var icons: [CGWindowID: Icon] = [:]
+    @Published var icons: [String: NSImage] = [:]
     @Published var canPress = Permissions.canPress
     @Published var canCapture = Permissions.canCapture
-    @Published var names: [SavedName] = Prefs.names { didSet { Prefs.names = names } }
+    @Published var names: [String: String] = Prefs.names { didSet { Prefs.names = names } }
     private(set) var area: NotchArea?
-    var ownFrames: () -> [CGRect] = { [] }
+    private(set) var bar = Bar()
     /// Items right of the divider.
     @Published private(set) var kept = 0
-    /// For store pictures: leaves out items that are not from tools/demo-items.
+    /// For pictures: leaves out items that are not from tools/demo-items.
     var only: Set<String>?
     private var busy = false
+    let drops = DropWatch()
 
     var strip: CGRect? { area.map { Layout.stripFrame(items, in: $0) } }
 
-    func name(_ i: MenuItem) -> String {
-        if let p = icons[i.id]?.print, let n = Names.lookup(p, in: names) { return n }
-        if let n = i.name { return n }
-        return "Item \((items.firstIndex { $0.id == i.id } ?? 0) + 1)"
-    }
+    func name(_ i: MenuItem) -> String { names[i.key] ?? i.name }
 
     func rename(_ i: MenuItem, to name: String) {
-        guard let p = icons[i.id]?.print else { return }
-        names = Names.set(name, for: p, in: names)
+        let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        names[i.key] = n.isEmpty ? nil : n
     }
 
-    /// With a second display, the space left of this one may be its menu bar.
-    private var pushed: CGFloat { NSScreen.screens.count == 1 ? 2000 : 0 }
-
-    /// The items as they are at this moment, without waiting for a refresh.
-    func look() -> [MenuItem] {
-        guard let area else { return [] }
-        return Layout.items(windows: Scanner.windows(), extras: [], in: area, excluding: ownFrames(), pushed: pushed)
-    }
-
-    /// Items whose app has been asked for a name. Asking every app takes about
-    /// half a second, so it happens once for each new item.
-    private var asked: Set<CGWindowID> = []
-
-    /// Cheap enough for a timer. `quick` never waits for other apps, for when
-    /// a view is about to open; `full` also takes new pictures.
-    func refresh(full: Bool, quick: Bool = false) async {
-        guard quick || !busy else { return }
-        if !quick { busy = true }
-        defer { if !quick { busy = false } }
+    /// The bar as it is at this moment.
+    @discardableResult func look() -> Bar {
+        // During a ⌘-drag macOS lists nothing but the item being dragged.
+        if NSEvent.pressedMouseButtons & 1 != 0, CGEventSource.flagsState(.combinedSessionState).contains(.maskCommand) || drops.isDragging { return bar }
         area = NotchArea.current
-        canPress = Permissions.canPress; canCapture = Permissions.canCapture
-        guard let area else { items = []; hidden = []; return }
-        let own = ownFrames(), pushed = pushed
-        let known = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }), asked = asked
-        var (next, answered): ([MenuItem], Bool) = await Task.detached {
-            func items(_ w: [StatusWindow], _ e: [ExtraInfo]) -> [MenuItem] {
-                Layout.items(windows: w, extras: e, in: area, excluding: own, pushed: pushed).map { i in
-                    guard let k = known[i.id], k.name != nil else { return i }
-                    var i = i; i.name = k.name; i.appPID = k.appPID; return i
-                }
-            }
-            let plain = items(Scanner.windows(), [])
-            guard !quick, plain.contains(where: { $0.name == nil && !asked.contains($0.id) }) else { return (plain, false) }
-            let (windows, extras) = Scanner.look()
-            return (items(windows, extras), !extras.isEmpty)   // empty: the bar would not hold still
-        }.value
-        if answered { self.asked = Set(next.map(\.id)) }
-        if let only { next = next.filter { $0.isSystem || $0.name.map(only.contains) == true } }
-        let divider = Tidy.shared.frame
-        if next != items { items = next }
-        // The bar shifts while a view is open; what it lists should not.
-        let parked = Set(hidden.map(\.id)), eased = Tidy.shared.isEased
-        let gone = eased ? next.filter { parked.contains($0.id) } : Layout.hidden(next, divider: divider)
-        if gone != hidden { hidden = gone }
-        if let divider, !eased { let k = Layout.kept(next, divider: divider); if k != kept { kept = k } }
-        // Nothing drawn means the bar is away, and its layout cannot be trusted.
-        if next.contains(where: \.isDrawn) { Tidy.shared.fit(); Tidy.shared.check() }
-        if full { await updateIcons() }
+        bar = area.flatMap { Scanner.read($0, divider: Tidy.shared.frame) } ?? Bar()
+        return bar
     }
 
-    func updateIcons() async {
-        let fresh = await Capture.icons(items)
-        icons.merge(fresh) { _, n in n }
-        let live = Set(items.map(\.id)); icons = icons.filter { live.contains($0.key) }
+    /// Cheap enough for a timer. `full` also takes new pictures.
+    func refresh(full: Bool = false) async {
+        canPress = Permissions.canPress; canCapture = Permissions.canCapture
+        look()
+        guard let area else { items = []; hidden = []; return }
+        let show = { (i: MenuItem) in self.only.map { $0.contains(i.name) || i.isSystem } ?? true }
+        let next = bar.items.filter(show), gone = bar.hidden(in: area).filter(show)
+        if next != items { items = next }
+        if gone != hidden { hidden = gone }
+        if bar.behind != nil, bar.kept != kept { kept = bar.kept }
+        let live = Set(next.map(\.id))
+        if icons.keys.contains(where: { !live.contains($0) }) { icons = icons.filter { live.contains($0.key) } }
+        Tidy.shared.fit()
+        if full || bar.isOpen { await updateIcons() }
     }
+
+    /// False when the pictures could not be taken now.
+    @discardableResult func updateIcons() async -> Bool {
+        guard let area, !busy else { return false }
+        busy = true; defer { busy = false }
+        let before = look().items, fresh = await Capture.icons(before, in: area)
+        // Icons that moved meanwhile would get each other's pictures.
+        guard look().items.map(\.frame) == before.map(\.frame), !fresh.isEmpty else { return false }
+        icons.merge(fresh) { _, n in n }
+        return true
+    }
+
+    /// How often each item's picture was asked for in vain.
+    private var tried: [String: Int] = [:]
+    private var learning = false
+
+    /// A hidden icon is drawn nowhere, so its picture has to come from a moment
+    /// when it shows. Opens the bar's « for half a second, once for each new icon.
+    func learn() async {
+        let new = hidden.filter { icons[$0.id] == nil && tried[$0.id, default: 0] < 3 }.map(\.id)
+        guard !new.isEmpty, !learning, canCapture, bar.more != nil, !bar.isOpen, Panels.shared.open == nil || tried.isEmpty, !Tidy.shared.busy, !Tidy.shared.arranging else { return }
+        learning = true; defer { learning = false }
+        await open()
+        for _ in 0..<6 {
+            if bar.isOpen, await updateIcons() { break }
+            try? await Task.sleep(for: .milliseconds(120))
+        }
+        close()
+        for id in new where icons[id] == nil { tried[id, default: 0] += 1 }
+    }
+
+    /// Shows the hidden icons left of the notch, and waits until they stand still.
+    func open() async {
+        guard !bar.isOpen else { return }
+        Scanner.toggleMore()
+        try? await Task.sleep(for: .milliseconds(700))   // the app's menus fade out first
+        look()
+    }
+    func close() { if look().isOpen { Scanner.toggleMore() } }
 
     func press(_ i: MenuItem, right: Bool = false) {
         Panels.shared.closeAll()
         guard canPress else { SettingsWindow.show(); return }
+        look()
+        guard right else { DispatchQueue.global(qos: .userInitiated).async { Presser.press(i) }; return }
         Task {
-            let i = await Tidy.shared.bring(i, drawn: right)
-            DispatchQueue.global(qos: .userInitiated).async { Presser.press(i, right: right) }
+            let wasOpen = bar.isOpen, before = Scanner.dropdowns()
+            guard let now = bar.items.first(where: { $0.id == i.id }) else { return }
+            if !now.isDrawn { await open() }
+            guard let now = bar.items.first(where: { $0.id == i.id }), now.isDrawn else { return }
+            DispatchQueue.global(qos: .userInitiated).async { Presser.rightClick(now) }
+            guard !wasOpen, bar.isOpen else { return }
+            var quiet = 0
+            try? await Task.sleep(for: .milliseconds(500))
+            while quiet < 2 {
+                try? await Task.sleep(for: .milliseconds(250))
+                quiet = Scanner.dropdowns().isSubset(of: before) ? quiet + 1 : 0
+            }
+            close()
         }
     }
 }
@@ -116,8 +134,8 @@ enum Prefs {
     }
     static var button: Surface { Surface(rawValue: d.string(forKey: "button") ?? "") ?? .shelf }
     static var hover: Surface? { Surface(rawValue: d.string(forKey: "hover") ?? "") }
-    static var names: [SavedName] {
-        get { d.data(forKey: "names").flatMap { try? JSONDecoder().decode([SavedName].self, from: $0) } ?? [] }
-        set { d.set(try? JSONEncoder().encode(newValue), forKey: "names") }
+    static var names: [String: String] {
+        get { d.dictionary(forKey: "itemNames") as? [String: String] ?? [:] }
+        set { d.set(newValue, forKey: "itemNames") }
     }
 }

@@ -3,12 +3,10 @@ import ApplicationServices
 import ScreenCaptureKit
 
 enum Permissions {
-    /// Lets Undernotch press items. In the sandbox this is granted to event
-    /// posting; the user sees the same Accessibility switch for both.
-    static var canPress: Bool { AXIsProcessTrusted() || CGPreflightPostEventAccess() }
+    static var canPress: Bool { AXIsProcessTrusted() }
     static var canCapture: Bool { CGPreflightScreenCaptureAccess() }
     static func askPress() {
-        if !CGRequestPostEventAccess() { open("Privacy_Accessibility") }
+        if !AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary) { open("Privacy_Accessibility") }
     }
     static func askCapture() {
         if !CGRequestScreenCaptureAccess() { open("Privacy_ScreenCapture") }
@@ -16,7 +14,6 @@ enum Permissions {
     private static func open(_ pane: String) {
         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)")!)
     }
-    static let isSandboxed = ProcessInfo.processInfo.environment["APP_SANDBOX_CONTAINER_ID"] != nil
 }
 
 extension NotchArea {
@@ -38,25 +35,70 @@ enum Coordinates {
     static func flip(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x, y: (NSScreen.screens.first?.frame.height ?? 0) - p.y) }
 }
 
+/// Since macOS 27 one process, MenuBarAgent, draws the whole menu bar. It lists
+/// every item through Accessibility, also those it hides, and can press them.
 enum Scanner {
-    static func windows() -> [StatusWindow] {
-        let list = CGWindowListCopyWindowInfo(.optionAll, kCGNullWindowID) as? [[String: Any]] ?? []
-        let me = getpid()
-        return list.compactMap { w in
-            guard w[kCGWindowLayer as String] as? Int == Int(CGWindowLevelForKey(.statusWindow)),
-                  let id = w[kCGWindowNumber as String] as? CGWindowID,
-                  let pid = w[kCGWindowOwnerPID as String] as? pid_t, pid != me,
-                  let b = w[kCGWindowBounds as String] as? NSDictionary, let frame = CGRect(dictionaryRepresentation: b) else { return nil }
-            return StatusWindow(id: id, frame: frame, isOnScreen: w[kCGWindowIsOnscreen as String] as? Bool ?? false, ownerPID: pid,
-                                ownerName: w[kCGWindowOwnerName as String] as? String ?? "", title: w[kCGWindowName as String] as? String ?? "")
+    static let agentID = "com.apple.MenuBarAgent"
+    private static let lock = NSLock()
+    private static var elements: [String: AXUIElement] = [:]
+    private static var more: AXUIElement?
+
+    /// The bar on this display now. Takes some 25 ms.
+    static func read(_ area: NotchArea, divider: CGRect?) -> Bar? {
+        guard AXIsProcessTrusted(), let agent = NSRunningApplication.runningApplications(withBundleIdentifier: agentID).first else { return nil }
+        let root = AXUIElementCreateApplication(agent.processIdentifier)
+        AXUIElementSetMessagingTimeout(root, 1)
+        let windows: [AXUIElement] = value(root, kAXWindowsAttribute) ?? []
+        guard let window = windows.first(where: { frame($0).map { abs($0.minX - area.screen.minX) < 2 && abs($0.minY - area.screen.minY) < 2 } == true }),
+              let groups: [AXUIElement] = value(window, kAXChildrenAttribute) else { return nil }
+        var found: [(entry: BarEntry, element: AXUIElement)] = [], button: AXUIElement?
+        for g in groups {
+            guard let f = frame(g), f.width > 1 else { continue }
+            let id: String = value(g, kAXIdentifierAttribute) ?? ""
+            if id.hasPrefix("menu-bar-overflow-indicator") { found.append((BarEntry(kind: .more(open: id.hasSuffix("expanded")), frame: f), g)); button = g; continue }
+            guard var item = (value(g, kAXChildrenAttribute) as [AXUIElement]?)?.first, !id.hasPrefix("live-activity") else { continue }
+            var pid: pid_t = 0
+            AXUIElementGetPid(item, &pid)
+            // Asking our own process here would wait for ourselves.
+            if pid == getpid() { found.append((BarEntry(kind: .own, frame: f), item)); continue }
+            if pid == agent.processIdentifier {
+                var name: String?
+                for _ in 0..<3 {
+                    name = (value(item, kAXIdentifierAttribute) as String?).flatMap { $0.hasPrefix("com.apple.menuextra.") ? String($0.dropFirst(20)) : nil }
+                    guard name == nil, let next = (value(item, kAXChildrenAttribute) as [AXUIElement]?)?.first else { break }
+                    item = next
+                }
+                if let name { found.append((BarEntry(kind: .system(name), frame: f), item)) }
+                continue
+            }
+            let app = NSRunningApplication(processIdentifier: pid)
+            found.append((BarEntry(kind: .app, frame: f, pid: pid, appName: app?.localizedName, bundleID: app?.bundleIdentifier), item))
         }
+        // Only apps with several items need to be asked what each is called.
+        let count = Dictionary(found.map { ($0.entry.pid, 1) }, uniquingKeysWith: +)
+        for i in found.indices where found[i].entry.kind == .app && count[found[i].entry.pid]! > 1 {
+            AXUIElementSetMessagingTimeout(found[i].element, 0.25)
+            let title: String? = value(found[i].element, kAXTitleAttribute), about: String? = value(found[i].element, kAXDescriptionAttribute)
+            found[i].entry.label = [about, title].compactMap { $0 }.first { !$0.isEmpty } ?? ""
+        }
+        let bar = Bar(found.map(\.entry), divider: divider)
+        lock.withLock {
+            more = button
+            elements = [:]
+            for i in bar.items {
+                elements[i.id] = found.first { $0.entry.frame == i.frame && (i.isSystem ? $0.entry.kind == .system(i.id) : $0.entry.pid == i.appPID) && (i.isDrawn || !used($0.element)) }?.element
+            }
+        }
+        return bar
     }
 
-    /// The same item where it is at this moment.
-    static func now(_ i: MenuItem) -> MenuItem? {
-        guard let w = windows().first(where: { $0.id == i.id }) else { return nil }
-        var i = i; i.frame = w.frame; i.isDrawn = w.isOnScreen; return i
-    }
+    /// Items of one app stacked behind the « share a frame, so each element is given out once.
+    private static func used(_ e: AXUIElement) -> Bool { elements.values.contains { CFEqual($0, e) } }
+
+    static func element(_ i: MenuItem) -> AXUIElement? { lock.withLock { elements[i.id] } }
+
+    /// Presses the « or ».
+    static func toggleMore() { if let e = lock.withLock({ more }) { AXUIElementPerformAction(e, kAXPressAction as CFString) } }
 
     /// Menus, popovers and panels other apps show just below the menu bar.
     static func dropdowns() -> Set<CGWindowID> {
@@ -68,45 +110,13 @@ enum Scanner {
         })
     }
 
-    /// Windows and extras from the same moment: when the bar moved in between,
-    /// names would go to the wrong items.
-    static func look() -> (windows: [StatusWindow], extras: [ExtraInfo]) {
-        var windows = windows()
-        for _ in 0..<4 {
-            let extras = extras().map(\.info), after = Self.windows()
-            if after.map(\.frame) == windows.map(\.frame) { return (windows, extras) }
-            windows = after
-            usleep(150_000)
-        }
-        return (windows, [])
+    private static func frame(_ e: AXUIElement) -> CGRect? {
+        var f = CGRect.zero
+        guard let v: AXValue = value(e, "AXFrame"), AXValueGetValue(v, .cgRect, &f) else { return nil }
+        return f
     }
 
-    /// Asks every app for its status items at once, because one that never
-    /// answers would otherwise hold up the rest. Empty in the sandbox.
-    static func extras() -> [(info: ExtraInfo, element: AXUIElement)] {
-        guard AXIsProcessTrusted(), !Permissions.isSandboxed else { return [] }
-        let apps = NSWorkspace.shared.runningApplications.filter { $0.processIdentifier != getpid() }
-        var found: [(ExtraInfo, AXUIElement)] = []
-        let lock = NSLock()
-        DispatchQueue.concurrentPerform(iterations: apps.count) { i in
-            let app = apps[i]
-            let root = AXUIElementCreateApplication(app.processIdentifier)
-            AXUIElementSetMessagingTimeout(root, 0.25)
-            guard let bar: AXUIElement = value(root, "AXExtrasMenuBar"), let kids: [AXUIElement] = value(bar, kAXChildrenAttribute) else { return }
-            for kid in kids {
-                guard let v: AXValue = value(kid, "AXFrame") else { continue }
-                var frame = CGRect.zero
-                guard AXValueGetValue(v, .cgRect, &frame), frame.width > 0 else { continue }
-                let own: String? = value(kid, kAXDescriptionAttribute)
-                let app = app.localizedName
-                let name = kids.count > 1 && own?.isEmpty == false ? own! : app ?? own ?? "Item"
-                lock.withLock { found.append((ExtraInfo(frame: frame, name: name, pid: apps[i].processIdentifier), kid)) }
-            }
-        }
-        return found
-    }
-
-    static func value<T>(_ e: AXUIElement, _ key: String) -> T? {
+    private static func value<T>(_ e: AXUIElement, _ key: String) -> T? {
         var v: CFTypeRef?
         guard AXUIElementCopyAttributeValue(e, key as CFString, &v) == .success else { return nil }
         return v as? T
@@ -114,81 +124,47 @@ enum Scanner {
 }
 
 enum Presser {
-    /// Opens the item's own menu. May block for as long as an app keeps its
-    /// menu open, so never call it on the main thread.
-    static func press(_ item: MenuItem, right: Bool) {
-        if right { item.isDrawn ? rightClick(item) : click(item, flags: .maskControl); return }
-        // Before macOS 26 apps own their items, and Accessibility is the sure way.
-        if #unavailable(macOS 26), let e = Scanner.extras().first(where: { item.frame.contains(CGPoint(x: $0.info.frame.midX, y: $0.info.frame.midY)) })?.element {
-            let r = AXUIElementPerformAction(e, kAXPressAction as CFString)
-            // A timeout means the app is busy showing its menu.
-            if r == .success || r == .cannotComplete { return }
-        }
-        click(item)
+    /// Opens the item's own menu, also while macOS hides it. May block for as
+    /// long as the app keeps its menu open, so never call it on the main thread.
+    static func press(_ i: MenuItem) {
+        guard let e = Scanner.element(i) else { return }
+        AXUIElementSetMessagingTimeout(e, 1)
+        AXUIElementPerformAction(e, kAXPressAction as CFString)
     }
 
-    /// A left click addressed to the item's window. It works where no pointer
-    /// can reach: macOS keeps the windows it does not draw, further left.
-    static func click(_ item: MenuItem, flags: CGEventFlags = []) {
-        for type in [CGEventType.leftMouseDown, .leftMouseUp] {
-            guard let e = event(type, item) else { return }
-            e.flags = flags
-            e.postToPid(item.ownerPID)
-            usleep(20_000)
-        }
-    }
-
-    /// macOS passes a right-click on only when it is a real one, on an item it
-    /// draws. The pointer goes there and straight back.
-    static func rightClick(_ item: MenuItem) {
-        let home = CGEvent(source: nil)?.location
+    /// Only a real right-click counts as one, so the pointer goes there and straight back.
+    static func rightClick(_ i: MenuItem) {
+        let home = CGEvent(source: nil)?.location, at = CGPoint(x: i.frame.midX, y: i.frame.midY)
         for type in [CGEventType.rightMouseDown, .rightMouseUp] {
-            event(type, item)?.post(tap: .cgSessionEventTap)
-            usleep(20_000)
+            CGEvent(mouseEventSource: CGEventSource(stateID: .hidSystemState), mouseType: type, mouseCursorPosition: at, mouseButton: .right)?.post(tap: .cghidEventTap)
+            usleep(30_000)
         }
         if let home { CGWarpMouseCursorPosition(home) }
     }
-
-    private static func event(_ type: CGEventType, _ item: MenuItem) -> CGEvent? {
-        let right = type == .rightMouseDown || type == .rightMouseUp
-        let e = CGEvent(mouseEventSource: CGEventSource(stateID: .hidSystemState), mouseType: type,
-                        mouseCursorPosition: CGPoint(x: item.frame.midX, y: item.frame.midY), mouseButton: right ? .right : .left)
-        e?.setIntegerValueField(.mouseEventClickState, value: 1)
-        for field in [CGEventField.mouseEventWindowUnderMousePointer, .mouseEventWindowUnderMousePointerThatCanHandleThisEvent, CGEventField(rawValue: 0x33)].compactMap({ $0 }) {
-            e?.setIntegerValueField(field, value: Int64(item.id))
-        }
-        e?.setIntegerValueField(.eventTargetUnixProcessID, value: Int64(item.ownerPID))
-        return e
-    }
 }
 
-struct Icon { var image: NSImage; var print: Fingerprint }
-
 enum Capture {
-    static func icons(_ items: [MenuItem]) async -> [CGWindowID: Icon] {
+    /// Cuts the icons that show out of one picture of the bar.
+    static func icons(_ items: [MenuItem], in area: NotchArea) async -> [String: NSImage] {
         guard Permissions.canCapture,
-              let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false) else { return [:] }
-        let byID = Dictionary(content.windows.map { ($0.windowID, $0) }, uniquingKeysWith: { a, _ in a })
-        return await withTaskGroup(of: (CGWindowID, Icon)?.self) { group in
-            for item in items {
-                guard let w = byID[item.id] else { continue }
-                group.addTask {
-                    let c = SCStreamConfiguration()
-                    c.width = Int(item.frame.width * 2); c.height = Int(item.frame.height * 2)
-                    c.showsCursor = false; c.backgroundColor = .clear
-                    guard let cg = try? await SCScreenshotManager.captureImage(contentFilter: SCContentFilter(desktopIndependentWindow: w), configuration: c) else { return nil }
-                    return prepare(cg, width: item.frame.width).map { (item.id, $0) }
-                }
-            }
-            var out: [CGWindowID: Icon] = [:]
-            for await r in group { if let r { out[r.0] = r.1 } }
-            return out
+              let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false),
+              let w = content.windows.first(where: { $0.owningApplication?.bundleIdentifier == Scanner.agentID && abs($0.frame.minX - area.screen.minX) < 2 && abs($0.frame.minY - area.screen.minY) < 2 && $0.frame.width >= area.screen.width - 2 }) else { return [:] }
+        let filter = SCContentFilter(desktopIndependentWindow: w), scale = CGFloat(filter.pointPixelScale)
+        let c = SCStreamConfiguration()
+        c.width = Int(w.frame.width * scale); c.height = Int(w.frame.height * scale)
+        c.showsCursor = false; c.backgroundColor = .clear
+        guard let all = try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: c) else { return [:] }
+        var out: [String: NSImage] = [:]
+        for i in items where i.isDrawn {
+            let r = CGRect(x: (i.frame.minX - w.frame.minX) * scale, y: 0, width: i.frame.width * scale, height: CGFloat(all.height))
+            if let cut = all.cropping(to: r) { out[i.id] = prepare(cut, scale: scale) }
         }
+        return out
     }
 
     /// Crops the empty margins, and turns a dark one-colour glyph (from a
     /// light menu bar) white, since every Undernotch surface is dark.
-    static func prepare(_ cg: CGImage, width: CGFloat) -> Icon? {
+    static func prepare(_ cg: CGImage, scale: CGFloat) -> NSImage? {
         let w = cg.width, h = cg.height
         var px = [UInt8](repeating: 0, count: w * h * 4)
         guard let ctx = CGContext(data: &px, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
@@ -207,11 +183,6 @@ enum Capture {
             for i in stride(from: 0, to: px.count, by: 4) { px[i] = px[i + 3]; px[i + 1] = px[i + 3]; px[i + 2] = px[i + 3] }
         }
         guard let whole = ctx.makeImage(), let cut = whole.cropping(to: CGRect(x: minX, y: 0, width: maxX - minX + 1, height: h)) else { return nil }
-        var small = [UInt8](repeating: 0, count: 256)
-        for sy in 0..<16 { for sx in 0..<16 {
-            let x = minX + (maxX - minX) * sx / 15, y = (h - 1) * sy / 15
-            small[sy * 16 + sx] = px[(y * w + x) * 4 + 3]
-        } }
-        return Icon(image: NSImage(cgImage: cut, size: NSSize(width: CGFloat(cut.width) / 2, height: CGFloat(h) / 2)), print: Fingerprint(alpha: small, width: Int(width)))
+        return NSImage(cgImage: cut, size: NSSize(width: CGFloat(cut.width) / scale, height: CGFloat(h) / scale))
     }
 }

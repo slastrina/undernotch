@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 final class Panel: NSPanel {
@@ -15,6 +16,7 @@ final class Panel: NSPanel {
     private var timer: Timer?
     private var leftAt: Date?
     private var opening = false
+    private var resize: AnyCancellable?
     var pinned = false
 
     /// Opened by a click or a key, a view stays until the user is done with it.
@@ -29,18 +31,13 @@ final class Panel: NSPanel {
         guard !opening else { return }
         opening = true
         Task {
-            defer { opening = false }
             closeAll()
-            await Model.shared.refresh(full: false, quick: true)
-            guard let area = Model.shared.area else { SettingsWindow.show(); return }
+            await Model.shared.refresh()
+            guard let area = Model.shared.area else { opening = false; SettingsWindow.show(); return }
             self.byPointer = byPointer
             present(s, area)
-            Tidy.shared.ease()
-            Task {
-                await Model.shared.updateIcons()
-                try? await Task.sleep(for: .milliseconds(700))   // names need a bar that holds still
-                await Model.shared.refresh(full: false)
-            }
+            opening = false
+            await Model.shared.updateIcons()
         }
     }
 
@@ -61,7 +58,21 @@ final class Panel: NSPanel {
         }
         let host = NSHostingView(rootView: view)
         p.contentView = host
-        let size = host.fittingSize
+        host.sizingOptions = .intrinsicContentSize   // or the window would grow to one side only
+        place(p, s, area)
+        s == .finder ? p.makeKeyAndOrderFront(nil) : p.orderFrontRegardless()
+        panel = p; open = s; leftAt = nil
+        // New icons and pictures change the size while a view is open.
+        resize = Model.shared.objectWillChange.debounce(for: .milliseconds(20), scheduler: RunLoop.main).sink { [weak self] _ in
+            guard let self, let p = self.panel, s != .strip else { return }
+            self.place(p, s, area)
+        }
+        timer = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { _ in MainActor.assumeIsolated { Panels.shared.tick() } }
+    }
+
+    private func place(_ p: Panel, _ s: Surface, _ area: NotchArea) {
+        guard let size = p.contentView?.fittingSize else { return }
+        let model = Model.shared
         let bottom = area.notch.maxY + 6
         var f: CGRect
         switch s {
@@ -74,10 +85,8 @@ final class Panel: NSPanel {
         case .finder: f = CGRect(x: area.notch.midX - size.width / 2, y: bottom + 50, width: size.width, height: size.height)
         }
         f.origin.x = min(max(f.minX, area.screen.minX + 8), area.screen.maxX - f.width - (s == .strip ? 0 : 8))
-        p.setFrame(Coordinates.flip(f), display: true)
-        s == .finder ? p.makeKeyAndOrderFront(nil) : p.orderFrontRegardless()
-        panel = p; open = s; leftAt = nil
-        timer = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { _ in MainActor.assumeIsolated { Panels.shared.tick() } }
+        let r = Coordinates.flip(f)
+        if p.frame != r { p.setFrame(r, display: true) }
     }
 
     /// Surfaces close by themselves once the pointer has been away for a while.
@@ -90,7 +99,7 @@ final class Panel: NSPanel {
         if Date().timeIntervalSince(since) > (open == .notch ? 0.5 : 2.5) { closeAll() }
     }
 
-    func closeAll() { timer?.invalidate(); timer = nil; panel?.orderOut(nil); panel = nil; open = nil }
+    func closeAll() { timer?.invalidate(); timer = nil; resize = nil; panel?.orderOut(nil); panel = nil; open = nil }
 
     func contains(_ p: NSPoint) -> Bool { panel?.frame.contains(p) ?? false }
 }

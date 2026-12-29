@@ -1,36 +1,38 @@
 import CoreGraphics
 import Foundation
 
-/// One status item as macOS lays it out. Frames use global display
-/// coordinates: origin at the primary display's top-left, y grows downward.
+/// One entry of the menu bar as macOS's MenuBarAgent lists it. Frames use global
+/// display coordinates: origin at the primary display's top-left, y grows downward.
+struct BarEntry: Equatable {
+    enum Kind: Equatable {
+        case app, own
+        /// Battery, clock and so on, with the last part of their identifier.
+        case system(String)
+        /// The « that macOS shows when icons do not fit, and » once pressed.
+        case more(open: Bool)
+    }
+    var kind: Kind
+    var frame: CGRect
+    var pid: pid_t = 0
+    /// What the item says about itself: a title such as "53%", or a description.
+    var label = ""
+    var appName: String?
+    var bundleID: String?
+}
+
 struct MenuItem: Identifiable, Equatable {
-    var id: CGWindowID
+    /// The app's process and which of its items this is. macOS gives items no id.
+    var id: String
+    /// The same with the bundle identifier, which outlives a restart.
+    var key: String
     var frame: CGRect
+    /// False while it is stacked behind the «.
     var isDrawn: Bool
-    /// Process that owns the window (Control Center on macOS 26).
-    var ownerPID: pid_t
     var isSystem = false
-    /// The clock and Control Center stay where they are.
+    /// The clock and Control Centre stay where they are.
     var isMovable = true
-    var name: String?
-    /// The app behind the item, known only with Accessibility.
-    var appPID: pid_t?
-}
-
-struct StatusWindow: Equatable {
-    var id: CGWindowID
-    var frame: CGRect
-    var isOnScreen: Bool
-    var ownerPID: pid_t
-    var ownerName: String
-    var title: String
-}
-
-/// A status item as Accessibility reports it.
-struct ExtraInfo: Equatable {
-    var frame: CGRect
     var name: String
-    var pid: pid_t
+    var appPID: pid_t?
 }
 
 struct NotchArea: Equatable {
@@ -39,43 +41,64 @@ struct NotchArea: Equatable {
     var notch: CGRect
 }
 
+/// The menu bar at one moment, left to right.
+struct Bar: Equatable {
+    var items: [MenuItem] = []
+    /// How many of `items` are left of our divider, when there is one.
+    var behind: Int?
+    var more: CGRect?
+    /// The hidden items are laid out left of the notch, over the app's menus.
+    var isOpen = false
+
+    static let systemNames = ["battery": "Battery", "wifi": "Wi-Fi", "clock": "Clock", "controlcenter": "Control Centre", "bluetooth": "Bluetooth", "sound": "Sound", "siri": "Siri", "spotlight": "Spotlight", "display": "Display", "focusmode": "Focus", "nowplaying": "Now Playing"]
+
+    init() {}
+
+    /// `divider` is our blank item's own frame.
+    init(_ entries: [BarEntry], divider: CGRect? = nil) {
+        for e in entries { if case .more(let open) = e.kind { more = e.frame; isOpen = open } }
+        let end = isOpen ? nil : more?.maxX
+        // Behind the « every item ends at the same place, in the order macOS lists them.
+        func stacked(_ e: BarEntry) -> Bool { end.map { abs(e.frame.maxX - $0) <= 4 } ?? false }
+        let sorted = entries.enumerated().filter { if case .more = $0.element.kind { false } else { true } }
+            .map { (n: $0.offset, x: stacked($0.element) ? -.infinity : $0.element.frame.minX, e: $0.element) }
+            .sorted { ($0.x, $0.n) < ($1.x, $1.n) }.map(\.e)
+        let own = divider.flatMap { d in
+            sorted.indices.filter { sorted[$0].kind == .own && off(sorted[$0].frame, d) < 24 }.min { off(sorted[$0].frame, d) < off(sorted[$1].frame, d) }
+        }
+        var count: [pid_t: Int] = [:], seen: [pid_t: Int] = [:]
+        for e in sorted where e.kind == .app { count[e.pid, default: 0] += 1 }
+        for (i, e) in sorted.enumerated() {
+            if i == own { behind = items.count }
+            switch e.kind {
+            case .own, .more: continue
+            case .system(let id):
+                items.append(MenuItem(id: id, key: id, frame: e.frame, isDrawn: !stacked(e), isSystem: true, isMovable: !["clock", "controlcenter"].contains(id), name: Self.systemNames[id] ?? id.capitalized))
+            case .app:
+                let n = seen[e.pid, default: 0]; seen[e.pid] = n + 1
+                let app = e.appName ?? "Item", several = count[e.pid]! > 1
+                items.append(MenuItem(id: "\(e.pid)#\(n)", key: "\(e.bundleID ?? app)#\(n)", frame: e.frame, isDrawn: !stacked(e),
+                                      name: !several ? app : e.label.isEmpty ? "\(app) \(n + 1)" : e.label, appPID: e.pid))
+            }
+        }
+    }
+
+    /// Left of the divider by choice, or behind the « for want of room.
+    func hidden(in area: NotchArea) -> [MenuItem] {
+        items.enumerated().filter { n, i in n < behind ?? 0 || !i.isDrawn || (isOpen && i.frame.midX < area.notch.minX) }.map(\.element)
+    }
+
+    /// Items right of the divider, leaving out the system's own.
+    var kept: Int { items.dropFirst(behind ?? 0).filter { !$0.isSystem }.count }
+
+    /// An item that should be hidden shows beside the notch.
+    func leaks(in area: NotchArea) -> Bool { items.prefix(behind ?? 0).contains { $0.isDrawn && $0.frame.midX > area.notch.maxX } }
+}
+
+private func off(_ a: CGRect, _ b: CGRect) -> CGFloat { abs(a.minX - b.minX) + abs(a.maxX - b.maxX) }
+
 enum Layout {
-    static let systemTitles: Set<String> = ["Battery", "WiFi", "Clock", "BentoBox-0", "Bluetooth", "Sound", "Siri", "Spotlight", "TextInputMenu", "ScreenMirroring", "Display", "FocusModes", "NowPlaying", "UserSwitcher", "AudioVideoModule", "Hearing", "KeyboardBrightness", "AccessibilityShortcuts"]
-
-    /// Names for system items someone might drag behind the divider.
-    static let systemNames = ["Battery": "Battery", "WiFi": "Wi-Fi", "Clock": "Clock", "BentoBox-0": "Control Centre", "Bluetooth": "Bluetooth", "Sound": "Sound", "Siri": "Siri", "Spotlight": "Spotlight", "Display": "Display", "FocusModes": "Focus", "NowPlaying": "Now Playing"]
-
-    /// Keeps the windows that are status items in this display's menu bar,
-    /// left to right, and names them from the Accessibility list when there is one.
-    /// `pushed` is how far past the display's left edge the divider can send them.
-    static func items(windows: [StatusWindow], extras: [ExtraInfo], in area: NotchArea, excluding ownFrames: [CGRect] = [], pushed: CGFloat = 0) -> [MenuItem] {
-        let bar = area.screen
-        return windows.filter { w in
-            w.frame.width > 1 && w.frame.width < bar.width / 2
-                && w.frame.height >= 18 && w.frame.height <= 60
-                && abs(w.frame.minY - bar.minY) <= 6
-                && w.frame.midX >= bar.minX - (w.isOnScreen ? 0 : pushed) && w.frame.midX <= bar.maxX
-                && !ownFrames.contains { $0.contains(CGPoint(x: w.frame.midX, y: $0.midY)) }
-        }
-        .sorted { $0.frame.minX < $1.frame.minX }
-        .map { w in
-            let extra = extras.filter { w.frame.contains(CGPoint(x: $0.frame.midX, y: $0.frame.midY)) }
-                .min { abs($0.frame.midX - w.frame.midX) < abs($1.frame.midX - w.frame.midX) }
-            return MenuItem(id: w.id, frame: w.frame, isDrawn: w.isOnScreen, ownerPID: w.ownerPID,
-                            isSystem: systemTitles.contains(w.title), isMovable: !["Clock", "BentoBox-0"].contains(w.title), name: extra?.name ?? systemNames[w.title], appPID: extra?.pid)
-        }
-    }
-
-    /// Items macOS left out. When nothing is drawn the whole bar is away
-    /// (full screen), which says nothing about the notch. System items count
-    /// only when they were put behind the divider. What is behind it counts even
-    /// if it is drawn for a moment while its menu opens.
-    static func hidden(_ items: [MenuItem], divider: CGRect? = nil) -> [MenuItem] {
-        guard items.contains(where: \.isDrawn) else { return [] }
-        return items.filter { i in divider.map { i.frame.midX < $0.minX } == true || (!i.isDrawn && !i.isSystem) }
-    }
-
-    /// The divider's length while it hides nothing.
+    /// The divider's length while it hides nothing. macOS adds 16 points.
     static let dividerLength: CGFloat = 8
 
     /// The saved position that should put the divider left of `keep` items: how
@@ -91,13 +114,6 @@ enum Layout {
         return Double(width) + 32
     }
 
-    /// The same going by where the last of the `keep` items is now.
-    static func parked(_ items: [MenuItem], keep: Int, in area: NotchArea) -> Double? {
-        let own = items.filter { !$0.isSystem }
-        guard keep > 0, keep <= own.count else { return nil }
-        return Double(area.screen.maxX - own[own.count - keep].frame.minX) + 60
-    }
-
     /// How much further left the divider goes to keep `to` items instead of `from`.
     static func width(_ items: [MenuItem], from: Int, to: Int) -> Double {
         let own = Array(items.filter { !$0.isSystem }.reversed())
@@ -106,36 +122,19 @@ enum Layout {
         return to > from ? sum : -sum
     }
 
-    /// Items right of the divider, leaving out the system's own.
-    static func kept(_ items: [MenuItem], divider: CGRect) -> Int {
-        items.filter { !$0.isSystem && $0.frame.midX > divider.midX }.count
+    /// Long enough that nothing left of the divider fits beside the notch, and
+    /// no longer: macOS lays the hidden items out left of the notch and leaves
+    /// out those that would not fit there, and a long divider takes their room.
+    static func stretch(right: CGFloat, in area: NotchArea, extra: CGFloat = 0) -> CGFloat {
+        max(dividerLength, right - area.notch.maxX - 76 + extra)
     }
 
-    /// Wider than all the room between the notch and Control Center. macOS
-    /// moves a wide item to the right as long as it could fit there; one that
-    /// cannot fit keeps its place in the order (measured, see SPEC.md).
-    static func stretch(_ items: [MenuItem], in area: NotchArea) -> CGFloat {
-        let end = items.filter { !$0.isMovable && $0.isDrawn }.map(\.frame.minX).min() ?? area.screen.maxX
-        return max(dividerLength, end - area.notch.maxX + 40)
-    }
-
-    /// Where the scrolling strip goes: from the notch to the first system item
-    /// of the unbroken run at the right end that must stay put.
+    /// Where the scrolling strip goes: from the notch to the first system item.
     static func stripFrame(_ items: [MenuItem], in area: NotchArea) -> CGRect {
-        let systemX = items.filter { $0.isSystem && $0.isDrawn }.map(\.frame.minX).min()
+        let systemX = items.filter { $0.isSystem && $0.isDrawn && $0.frame.minX > area.notch.maxX }.map(\.frame.minX).min()
         let right = systemX ?? area.screen.maxX - 160
         let left = area.notch.maxX
         return CGRect(x: left, y: area.screen.minY, width: max(120, right - left), height: area.notch.height)
-    }
-
-    /// The lengths of the divider and its filler that fill the bar from `end`
-    /// to `right`, with the hidden items behind them. The divider stays 110
-    /// points clear of the notch: any closer, macOS moves it past a neighbour
-    /// (measured, see SPEC.md). The filler covers the rest.
-    static func eased(right: CGFloat, end: CGFloat, in area: NotchArea) -> (divider: CGFloat, filler: CGFloat) {
-        let padding: CGFloat = 16, clear = area.notch.maxX + 110
-        let filler = max(dividerLength + 1, min(clear, right - dividerLength - padding) - end - padding)
-        return (max(dividerLength, right - end - filler - 2 * padding), filler)
     }
 
     /// Splits items into rows no wider than `width`, each kept in order.
@@ -149,10 +148,8 @@ enum Layout {
         return out
     }
 
-    /// Items the strip scrolls through: everything left of the system items.
-    static func stripItems(_ items: [MenuItem], strip: CGRect) -> [MenuItem] {
-        items.filter { !$0.isSystem && $0.frame.midX < strip.maxX }
-    }
+    /// Items the strip scrolls through: every app's.
+    static func stripItems(_ items: [MenuItem]) -> [MenuItem] { items.filter { !$0.isSystem } }
 }
 
 enum Finder {
@@ -181,37 +178,5 @@ enum Finder {
 
     private static func fold(_ s: String) -> String {
         s.trimmingCharacters(in: .whitespaces).folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
-    }
-}
-
-/// A 16×16 one-bit picture of an icon. Lets a name the user gave an item
-/// find it again after a restart, when macOS has given it a new window.
-struct Fingerprint: Codable, Equatable {
-    var bits: [UInt64]
-    var width: Int
-
-    init(alpha: [UInt8], width: Int) {
-        var b = [UInt64](repeating: 0, count: 4)
-        for (i, a) in alpha.prefix(256).enumerated() where a > 90 { b[i / 64] |= 1 << UInt64(i % 64) }
-        bits = b
-        self.width = width
-    }
-
-    func distance(_ o: Fingerprint) -> Int { zip(bits, o.bits).reduce(0) { $0 + ($1.0 ^ $1.1).nonzeroBitCount } }
-
-    func matches(_ o: Fingerprint) -> Bool { abs(width - o.width) <= 6 && distance(o) <= 14 }
-}
-
-struct SavedName: Codable, Equatable { var print: Fingerprint; var name: String }
-
-enum Names {
-    static func lookup(_ p: Fingerprint, in saved: [SavedName]) -> String? {
-        saved.filter { $0.print.matches(p) }.min { $0.print.distance(p) < $1.print.distance(p) }?.name
-    }
-
-    static func set(_ name: String, for p: Fingerprint, in saved: [SavedName]) -> [SavedName] {
-        let rest = saved.filter { !$0.print.matches(p) }
-        let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        return n.isEmpty ? rest : rest + [SavedName(print: p, name: n)]
     }
 }
