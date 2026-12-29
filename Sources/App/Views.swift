@@ -22,22 +22,56 @@ struct ItemIcon: View {
     }
 }
 
-/// A clickable item: click opens its menu, right-click passes a right-click on.
+/// How the open view looks at this moment: how far it has opened, and the item the arrow keys are on.
+@MainActor final class Stage: ObservableObject {
+    @Published var shown = false
+    @Published var pick: Int?
+    /// Where along its top edge the view grows from.
+    var from = UnitPoint.top
+}
+
+/// The part of the notch panel that shows while it grows out of the notch.
+struct Growing: Shape {
+    var progress: CGFloat
+    let start: CGSize
+    var animatableData: CGFloat { get { progress } set { progress = newValue } }
+    func path(in r: CGRect) -> Path {
+        let w = start.width + (r.width - start.width) * progress, h = start.height + (r.height - start.height) * progress
+        let round = min(10 + 14 * progress, h / 2)
+        return UnevenRoundedRectangle(bottomLeadingRadius: round, bottomTrailingRadius: round).path(in: CGRect(x: r.midX - w / 2, y: r.minY, width: w, height: h))
+    }
+}
+
+/// How the other views come and go.
+struct Arriving: ViewModifier {
+    @ObservedObject var stage: Stage
+    var small = 0.9
+    func body(content: Content) -> some View {
+        content.scaleEffect(stage.shown ? 1 : small, anchor: stage.from).opacity(stage.shown ? 1 : 0)
+    }
+}
+
+/// A clickable item: click opens its menu, right-click passes a right-click on. A hidden one can be dragged out.
 struct ItemButton<Label: View>: View {
     @ObservedObject var model = Model.shared
     let item: MenuItem
+    var picked = false
+    var leaves = false
     @ViewBuilder var label: () -> Label
     @State private var over = false
     var body: some View {
         Button { model.press(item) } label: {
             label().contentShape(Rectangle())
-                .background(RoundedRectangle(cornerRadius: 7).fill(.white.opacity(over ? 0.18 : 0)))
+                .background(RoundedRectangle(cornerRadius: 7).fill(.white.opacity(over || picked ? 0.18 : 0)))
+                .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Look.accent, lineWidth: picked ? 2 : 0))
         }
         .buttonStyle(.plain)
+        .highPriorityGesture(DragGesture(minimumDistance: 6).onChanged { _ in Carry.shared.move(item) }.onEnded { _ in Carry.shared.drop() }, isEnabled: leaves)
         .onHover { over = $0 }
         .overlay(RightClick { model.press(item, right: true) })
         .help(model.name(item))
         .accessibilityLabel(model.name(item))
+        .accessibilityActions { if leaves { Button("Show in the menu bar") { Panels.shared.closeAll(); Task { await Tidy.shared.show(item) } } } }
     }
 }
 
@@ -65,14 +99,16 @@ struct NothingHidden: View {
 
 struct ShelfView: View {
     @ObservedObject var model = Model.shared
+    @ObservedObject var stage: Stage
+    static var rows: [[MenuItem]] { Layout.rows(Model.shared.hidden, width: 640) { max(34, Model.shared.icons[$0.id]?.size.width ?? 0) + 10 } }
     var body: some View {
-        let rows = Layout.rows(model.hidden, width: 640) { max(34, model.icons[$0.id]?.size.width ?? 0) + 10 }
+        let rows = Self.rows, picked = stage.pick.flatMap { model.hidden.indices.contains($0) ? model.hidden[$0].id : nil }
         VStack(alignment: .trailing, spacing: 2) {
             if model.hidden.isEmpty { NothingHidden() }
             ForEach(rows, id: \.first?.id) { row in
                 HStack(spacing: 0) {
                     ForEach(row) { i in
-                        ItemButton(item: i) { ItemIcon(item: i).frame(minWidth: 34).padding(.horizontal, 5).frame(height: 32) }
+                        ItemButton(item: i, picked: i.id == picked, leaves: true) { ItemIcon(item: i).frame(minWidth: 34).padding(.horizontal, 5).frame(height: 32) }
                     }
                 }
             }
@@ -81,23 +117,26 @@ struct ShelfView: View {
         .frame(minHeight: 40)
         .background(RoundedRectangle(cornerRadius: 12).fill(Look.panel))
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.white.opacity(0.16)))
+        .modifier(Arriving(stage: stage))
         .environment(\.colorScheme, .dark)
     }
 }
 
 struct NotchView: View {
     @ObservedObject var model = Model.shared
-    let notchHeight: CGFloat
+    @ObservedObject var stage: Stage
+    let notch: CGSize
     static let cell: CGFloat = 108
     /// Wider once three columns would hang far down the screen.
-    var columns: Int { model.hidden.count > 18 ? 6 : model.hidden.count > 12 ? 4 : 3 }
+    static var columns: Int { let n = Model.shared.hidden.count; return n > 18 ? 6 : n > 12 ? 4 : 3 }
     var body: some View {
+        let columns = Self.columns
         VStack(spacing: 0) {
-            Color.clear.frame(height: notchHeight + 8)
+            Color.clear.frame(height: notch.height + 8)
             if model.hidden.isEmpty { NothingHidden().padding(.bottom, 10).frame(height: 40) }
             LazyVGrid(columns: Array(repeating: GridItem(.fixed(Self.cell), spacing: 8), count: columns), spacing: 8) {
-                ForEach(model.hidden) { i in
-                    ItemButton(item: i) {
+                ForEach(Array(model.hidden.enumerated()), id: \.element.id) { n, i in
+                    ItemButton(item: i, picked: n == stage.pick, leaves: true) {
                         VStack(spacing: 2) {
                             ItemIcon(item: i, maxWidth: 88)
                             Text(model.name(i)).font(.system(size: 12, weight: .medium)).lineLimit(1).truncationMode(.tail).padding(.horizontal, 6)
@@ -111,7 +150,9 @@ struct NotchView: View {
         }
         .padding(.horizontal, 14).padding(.bottom, 14)
         .frame(width: (Self.cell + 8) * CGFloat(columns) + 20)
-        .background(UnevenRoundedRectangle(bottomLeadingRadius: 24, bottomTrailingRadius: 24).fill(.black))
+        .opacity(stage.shown ? 1 : 0)
+        .background(.black)
+        .clipShape(Growing(progress: stage.shown ? 1 : 0, start: notch))
         .environment(\.colorScheme, .dark)
     }
 }
@@ -119,6 +160,7 @@ struct NotchView: View {
 struct StripView: View {
     @ObservedObject var model = Model.shared
     @ObservedObject var scroll = StripScroll.shared
+    @ObservedObject var stage: Stage
     let size: CGSize
     var body: some View {
         let items = Layout.stripItems(model.items)
@@ -142,6 +184,7 @@ struct StripView: View {
         }
         .frame(width: size.width, height: size.height)
         .background(UnevenRoundedRectangle(bottomTrailingRadius: 10).fill(.black))
+        .modifier(Arriving(stage: stage, small: 1))
         .environment(\.colorScheme, .dark)
     }
     func arrow(_ symbol: String, _ label: String, _ by: CGFloat) -> some View {
@@ -169,6 +212,7 @@ struct StripView: View {
 
 struct FinderView: View {
     @ObservedObject var model = Model.shared
+    @ObservedObject var stage: Stage
     @State private var query = ""
     @State private var pick = 0
     @FocusState private var focused: Bool
@@ -207,6 +251,7 @@ struct FinderView: View {
         .foregroundStyle(.white).padding(8).frame(width: 440)
         .background(RoundedRectangle(cornerRadius: 16).fill(Look.panel))
         .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(.white.opacity(0.16)))
+        .modifier(Arriving(stage: stage, small: 0.96))
         .environment(\.colorScheme, .dark)
         .onAppear { focused = true }
     }

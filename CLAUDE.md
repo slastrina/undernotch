@@ -10,6 +10,8 @@ iokig menu bar app (`com.iokig.undernotch`), Swift, AppKit windows with SwiftUI 
 - Tools that read the bar are built with `tools/bar.swift`; `tools/button-test.swift` shows how.
 - `tools/drag-test.swift` ⌘-drags its own icons onto the button and past the notch (it moves the pointer).
   Build with `PRODUCT_BUNDLE_IDENTIFIER=com.iokig.undernotch.dev` to keep test settings apart from the installed app.
+- `tools/keys-test.swift` tries the shortcut, arrows, Return and Esc; `tools/out-test.swift` drags an icon out of a view.
+- Let a drag finish before stopping the app or a test, or the menu bar stays stuck in it.
 - `tools/button-test.swift` clicks the button and checks that its view stays open and closes.
 - `tools/click-items.swift` prints how its icons were clicked; `tools/click-test.swift` clicks them through a view,
   left and right, and times it.

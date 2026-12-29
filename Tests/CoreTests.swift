@@ -71,4 +71,48 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(rank(["Rex"], "zz"), [])
         XCTAssertEqual(rank(["A", "B"], ""), ["A", "B"])
     }
+
+    func testVersions() {
+        XCTAssertTrue(Release.isNewer("v1.10.0", than: "1.9.3"))
+        XCTAssertTrue(Release.isNewer("v2", than: "1.9.3"))
+        XCTAssertFalse(Release.isNewer("v1.1.0", than: "1.1"))
+        XCTAssertFalse(Release.isNewer("v1.0.9", than: "1.1.0"))
+        for bad in ["", "v", "1.2-beta", "1..2", "1.2.3.4", "latest"] { XCTAssertNil(Release.parse(bad), bad) }
+    }
+
+    func testWhenToCheckForUpdates() {
+        let now = Date()
+        func due(_ hours: Double, _ launch: Bool) -> Bool { Release.isDue(last: now.addingTimeInterval(-hours * 3600), now: now, atLaunch: launch) }
+        XCTAssertFalse(due(11, true)); XCTAssertTrue(due(13, true))
+        XCTAssertFalse(due(13, false)); XCTAssertTrue(due(25, false))
+        XCTAssertTrue(due(-5, false))
+    }
+
+    func testPicturesWaitForAPause() {
+        XCTAssertTrue(Pictures.isQuiet(idle: 30, age: 700))
+        XCTAssertFalse(Pictures.isQuiet(idle: 5, age: 700))      // in use
+        XCTAssertFalse(Pictures.isQuiet(idle: 30, age: 300))     // still fresh
+        XCTAssertFalse(Pictures.isQuiet(idle: 900, age: 800))    // nobody came back since
+    }
+
+    func testArrowKeys() {
+        let rows = [3, 3, 1]
+        XCTAssertEqual(Layout.step(nil, .down, rows: rows), 0)
+        XCTAssertEqual(Layout.step(0, .left, rows: rows), 0)
+        XCTAssertEqual(Layout.step(2, .right, rows: rows), 3)
+        XCTAssertEqual(Layout.step(1, .down, rows: rows), 4)
+        XCTAssertEqual(Layout.step(5, .down, rows: rows), 6)
+        XCTAssertEqual(Layout.step(6, .down, rows: rows), 6)
+        XCTAssertEqual(Layout.step(6, .up, rows: rows), 3)
+        XCTAssertEqual(Layout.step(1, .up, rows: rows), 1)
+        XCTAssertEqual(Layout.step(9, .up, rows: rows), 0)       // icons went away
+        XCTAssertNil(Layout.step(nil, .down, rows: []))
+    }
+
+    func testOnlyTheBarTakesAnIconBack() {
+        let a = NotchArea(screen: CGRect(x: 0, y: 0, width: 1728, height: 1117), notch: CGRect(x: 770, y: 0, width: 188, height: 32))
+        XCTAssertTrue(Layout.isBar(CGPoint(x: 1200, y: 10), in: a))
+        XCTAssertFalse(Layout.isBar(CGPoint(x: 1200, y: 60), in: a))
+        XCTAssertFalse(Layout.isBar(CGPoint(x: 400, y: 10), in: a))
+    }
 }

@@ -27,6 +27,10 @@ struct SettingsView: View {
     @AppStorage("scroll") var scroll = true
     @AppStorage("hotkey") var hotkey = true
     @AppStorage("showCount") var showCount = true
+    @AppStorage("freshen") var freshen = true
+    @AppStorage("updateCheck") var updateCheck = true
+    @AppStorage("shortcutView") var shortcutView = Surface.finder.rawValue
+    @ObservedObject var updates = Updates.shared
     @State private var login = SMAppService.mainApp.status == .enabled
     @State private var problem: String?
 
@@ -47,7 +51,7 @@ struct SettingsView: View {
                     }
                     .disabled(divider.busy || divider.arranging)
                     HStack {
-                        Text(divider.arranging ? "Hold ⌘ and drag icons in the menu bar. Those left of the | will be hidden." : "To hide a single icon, hold ⌘ and drop it on the Undernotch button.")
+                        Text(divider.arranging ? "Hold ⌘ and drag icons in the menu bar. Those left of the | will be hidden." : "To hide one icon, hold ⌘ and drop it on the Undernotch button. To bring one back, drag it out of the shelf or notch panel onto the menu bar.")
                             .font(.callout).foregroundStyle(.secondary)
                         Spacer()
                         Button(divider.arranging ? "Done" : "Choose icons…") { divider.arranging.toggle() }.disabled(divider.busy)
@@ -64,13 +68,32 @@ struct SettingsView: View {
                     Text(Surface.shelf.title).tag(Surface.shelf.rawValue)
                 }
                 Toggle("Scroll on the menu bar for the scrolling strip", isOn: $scroll)
-                Toggle("Press ⌃⌥Space for the finder", isOn: $hotkey)
+                Toggle("Open with a keyboard shortcut", isOn: $hotkey)
+                if hotkey {
+                    ShortcutField()
+                    Picker("The shortcut opens", selection: $shortcutView) { ForEach(Surface.allCases) { Text($0.title).tag($0.rawValue) } }
+                }
                 Toggle("Show how many items are hidden", isOn: $showCount)
+                Toggle(isOn: $freshen) {
+                    Text("Keep pictures of hidden icons fresh")
+                    Text("Opens the menu bar's « for a second when you pause, at most every 10 minutes.")
+                }
             }
             Section("Names") {
                 if model.items.isEmpty { Text(model.canPress ? "No menu bar items found" : "Allow Accessibility to see them here").foregroundStyle(.secondary) }
                 ForEach(model.items.filter { !$0.isSystem }) { i in NameRow(item: i) }
                 Text("Names appear in the notch panel and the finder.").font(.callout).foregroundStyle(.secondary)
+            }
+            Section("Updates") {
+                Toggle(isOn: $updateCheck) {
+                    Text("Check for updates automatically")
+                    Text("Once a day, on GitHub. Nothing is downloaded.")
+                }
+                HStack {
+                    Text(updates.available.map { "Version \($0) is available" } ?? "Version \(Updates.version)")
+                    Spacer()
+                    Button(updates.available == nil ? "Check Now" : "What's New…") { updates.check() }.disabled(updates.state == .checking)
+                }
             }
             Section {
                 Toggle("Open at login", isOn: $login).onChange(of: login) { _, on in

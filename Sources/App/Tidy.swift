@@ -185,6 +185,33 @@ import AppKit
         Prefs.d.set(Model.shared.kept, forKey: "keep")
     }
 
+    /// Puts a hidden item back in the bar where it was dropped: shows it left of the notch, and drags it over.
+    func show(_ i: MenuItem, at x: CGFloat? = nil) async {
+        guard Permissions.canPress else { SettingsWindow.show(); return }
+        guard !busy else { return }
+        busy = true; arranging = false
+        let model = Model.shared
+        try? await Task.sleep(for: .milliseconds(180))   // until the view it came from is gone
+        for _ in 0..<2 {
+            let before = model.look().items.map(\.name)
+            await model.open(forPicture: false)
+            let bar = model.bar
+            guard bar.isOpen, let area = model.area, let from = bar.items.first(where: { $0.id == i.id && $0.isDrawn })?.frame, let button = button() else { break }
+            // Left of the first icon that shows, a full bar would push it straight back out.
+            let first = bar.items.dropFirst(bar.behind ?? 0).first { $0.isDrawn && !$0.isSystem && $0.frame.midX > area.notch.maxX }?.frame.maxX ?? button.minX
+            await drag(from: CGPoint(x: from.midX, y: from.midY), to: CGPoint(x: min(max(x ?? 0, first + 2), max(first + 2, button.midX)), y: from.midY))
+            try? await Task.sleep(for: .milliseconds(300))
+            model.close()
+            if item == nil { try? await Task.sleep(for: .milliseconds(700)) } else { _ = await landed() }
+            // Try again only if nothing moved: one app's items are told apart by their order.
+            if model.look().items.map(\.name) != before { break }
+        }
+        model.close()
+        busy = false
+        await model.refresh(full: true)
+        if item != nil { Prefs.d.set(model.kept, forKey: "keep") }
+    }
+
     private func drag(from: CGPoint, to: CGPoint) async {
         let source = CGEventSource(stateID: .hidSystemState)
         let home = CGEvent(source: nil)?.location ?? from
@@ -212,6 +239,9 @@ import AppKit
     private(set) var over = false { didSet { if over != oldValue { changed(over) } } }
     var changed: (Bool) -> Void = { _ in }
 
+    /// The button, or the view that is open.
+    private func isTarget(_ p: CGPoint) -> Bool { target.contains(p) || Panels.shared.contains(Coordinates.flip(p)) }
+
     func handle(_ e: NSEvent) {
         let at = Coordinates.flip(NSEvent.mouseLocation)
         switch e.type {
@@ -222,11 +252,11 @@ import AppKit
             guard let area = Model.shared.area, area.screen.contains(at), at.y < area.notch.maxY else { return }
             dragged = Model.shared.bar.items.first { $0.isDrawn && $0.isMovable && $0.frame.contains(at) }
             target = b
-        case .leftMouseDragged: if dragged != nil { over = target.contains(at) }
+        case .leftMouseDragged: if dragged != nil { over = isTarget(at) }
         case .leftMouseUp:
             guard let item = dragged else { return }
             dragged = nil
-            let hit = target.contains(at); over = false
+            let hit = isTarget(at); over = false; Panels.shared.closeAll()
             guard hit else { return }
             Task { try? await Task.sleep(for: .milliseconds(450)); await Tidy.shared.hide(item) }
         default: break

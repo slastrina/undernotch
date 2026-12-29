@@ -40,12 +40,17 @@ enum Surface: String, CaseIterable, Identifiable {
         names[i.key] = n.isEmpty ? nil : n
     }
 
+    /// When the bar last changed. Icons go on sliding for some 0.6 s after macOS lists them in their new places.
+    private var moved = Date.distantPast
+
     /// The bar as it is at this moment.
     @discardableResult func look() -> Bar {
         // During a ⌘-drag macOS lists nothing but the item being dragged.
         if NSEvent.pressedMouseButtons & 1 != 0, CGEventSource.flagsState(.combinedSessionState).contains(.maskCommand) || drops.isDragging { return bar }
         area = NotchArea.current
+        let was = bar
         bar = area.flatMap { Scanner.read($0, divider: Tidy.shared.frame) } ?? Bar()
+        if bar.isOpen != was.isOpen || bar.items.map(\.frame) != was.items.map(\.frame) { moved = Date() }
         return bar
     }
 
@@ -69,6 +74,10 @@ enum Surface: String, CaseIterable, Identifiable {
     @discardableResult func updateIcons() async -> Bool {
         guard let area, !busy else { return false }
         busy = true; defer { busy = false }
+        look()
+        // A picture of sliding icons would cut them in half.
+        for _ in 0..<20 where moved.timeIntervalSinceNow > -0.6 { try? await Task.sleep(for: .milliseconds(100)); look() }
+        guard moved.timeIntervalSinceNow <= -0.6 else { return false }
         let before = look().items, fresh = await Capture.icons(before, in: area)
         // Icons that moved meanwhile would get each other's pictures.
         guard look().items.map(\.frame) == before.map(\.frame), !fresh.isEmpty else { return false }
@@ -84,15 +93,33 @@ enum Surface: String, CaseIterable, Identifiable {
     /// when it shows. Opens the bar's « for half a second, once for each new icon.
     func learn() async {
         let new = hidden.filter { icons[$0.id] == nil && tried[$0.id, default: 0] < 3 }.map(\.id)
-        guard !new.isEmpty, !learning, canCapture, bar.more != nil, !bar.isOpen, Panels.shared.open == nil || tried.isEmpty, !Tidy.shared.busy, !Tidy.shared.arranging else { return }
+        guard !new.isEmpty, Panels.shared.open == nil || tried.isEmpty, await takePictures() else { return }
+        for id in new where icons[id] == nil { tried[id, default: 0] += 1 }
+    }
+
+    /// When every hidden icon's picture was last taken.
+    private var pictured = Date.distantPast
+
+    /// Opens the « for as long as it takes. False when this is no moment for it.
+    @discardableResult func takePictures() async -> Bool {
+        guard !learning, canCapture, bar.more != nil, !bar.isOpen, !Tidy.shared.busy, !Tidy.shared.arranging else { return false }
         learning = true; defer { learning = false }
+        pictured = Date()
         await open()
-        for _ in 0..<6 {
+        for _ in 0..<12 {
             if bar.isOpen, await updateIcons() { break }
             try? await Task.sleep(for: .milliseconds(120))
         }
         close()
-        for id in new where icons[id] == nil { tried[id, default: 0] += 1 }
+        return true
+    }
+
+    /// Hidden icons change too: a battery, a count. New pictures are taken while nobody is using the Mac.
+    func freshen() async {
+        guard Prefs.d.bool(forKey: "freshen"), !hidden.isEmpty, Panels.shared.open == nil else { return }
+        let idle = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
+        guard Pictures.isQuiet(idle: idle, age: -pictured.timeIntervalSinceNow), CGDisplayIsAsleep(CGMainDisplayID()) == 0 else { return }
+        await takePictures()
     }
 
     /// Shows the hidden icons left of the notch, and waits until they stand still.
@@ -109,8 +136,7 @@ enum Surface: String, CaseIterable, Identifiable {
             }
             return
         }
-        try? await Task.sleep(for: .milliseconds(700))   // the app's menus fade out first
-        look()
+        for _ in 0..<7 { try? await Task.sleep(for: .milliseconds(100)); look() }   // the app's menus fade out first
     }
     func close() { if look().isOpen { Scanner.toggleMore() } }
 
@@ -141,9 +167,11 @@ enum Surface: String, CaseIterable, Identifiable {
 enum Prefs {
     static let d = UserDefaults.standard
     static func register() {
-        d.register(defaults: ["button": Surface.shelf.rawValue, "hover": Surface.notch.rawValue, "scroll": true, "hotkey": true, "showCount": true, "hide": false, "keep": 4])
+        d.register(defaults: ["button": Surface.shelf.rawValue, "hover": Surface.notch.rawValue, "scroll": true, "hotkey": true, "showCount": true, "hide": false, "keep": 4,
+                             "freshen": true, "updateCheck": true, "shortcutKey": 49, "shortcutMods": 6144, "shortcutView": Surface.finder.rawValue])   // ⌃⌥Space
     }
     static var button: Surface { Surface(rawValue: d.string(forKey: "button") ?? "") ?? .shelf }
+    static var shortcutView: Surface { Surface(rawValue: d.string(forKey: "shortcutView") ?? "") ?? .finder }
     static var hover: Surface? { Surface(rawValue: d.string(forKey: "hover") ?? "") }
     static var names: [String: String] {
         get { d.dictionary(forKey: "itemNames") as? [String: String] ?? [:] }

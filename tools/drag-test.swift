@@ -1,9 +1,10 @@
 // ⌘-drags its own sample icons with real events, with Undernotch running and hiding on:
-// swiftc -o build/drag tools/drag-test.swift && build/drag
+// mkdir -p build/d && cp tools/drag-test.swift build/d/main.swift && swiftc -o build/drag tools/bar.swift build/d/main.swift && build/drag
+// With VIEW=1 it opens the button's view first and drops A on that instead.
 import AppKit
 let src = CGEventSource(stateID: .hidSystemState)
-func post(_ t: CGEventType, _ x: CGFloat, _ f: CGEventFlags = .maskCommand) {
-    let e = CGEvent(mouseEventSource: src, mouseType: t, mouseCursorPosition: CGPoint(x: x, y: 16), mouseButton: .left)!
+func post(_ t: CGEventType, _ x: CGFloat, _ f: CGEventFlags = .maskCommand, y: CGFloat = 16) {
+    let e = CGEvent(mouseEventSource: src, mouseType: t, mouseCursorPosition: CGPoint(x: x, y: y), mouseButton: .left)!
     e.flags = f; e.post(tap: .cghidEventTap)
 }
 func nap(_ ms: Int) async { try? await Task.sleep(for: .milliseconds(ms)) }
@@ -16,17 +17,19 @@ final class D: NSObject, NSApplicationDelegate {
         }
         Task { @MainActor in
             await nap(4500); report("start")   // long enough for Undernotch to notice them
-            await drag("A", to: undernotch()); await nap(CommandLine.arguments.count > 1 ? 7500 : 3500); report("A dropped on the button")
+            let inView = ProcessInfo.processInfo.environment["VIEW"] != nil
+            if inView { for t in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] { post(t, undernotch(), []); await nap(50) }; await nap(1200) }
+            await drag("A", to: undernotch(), y: inView ? 60 : 16); await nap(CommandLine.arguments.count > 1 ? 7500 : 3500); report("A dropped on the button")
             await drag("B", to: 640); await nap(1200); report("B dragged past the notch")
             exit(0)
         }
     }
     func undernotch() -> CGFloat { undernotchButton().mid }
-    @MainActor func drag(_ name: String, to: CGFloat) async {
+    @MainActor func drag(_ name: String, to: CGFloat, y: CGFloat = 16) async {
         let home = CGEvent(source: nil)!.location, from = items[name]!.button!.window!.frame.midX
         post(.mouseMoved, from); await nap(60); post(.leftMouseDown, from); await nap(80)
-        for i in 1...15 { post(.leftMouseDragged, from + (to - from) * CGFloat(i) / 15); await nap(16) }
-        await nap(250); post(.leftMouseUp, to); await nap(20)
+        for i in 1...15 { post(.leftMouseDragged, from + (to - from) * CGFloat(i) / 15, y: 16 + (y - 16) * CGFloat(i) / 15); await nap(16) }
+        await nap(250); post(.leftMouseUp, to, y: y); await nap(20)
         // Without this macOS goes on believing ⌘ is held, and every later click is a ⌘-click.
         let end = CGEvent(mouseEventSource: src, mouseType: .mouseMoved, mouseCursorPosition: home, mouseButton: .left)!
         end.flags = []; end.post(tap: .cghidEventTap)

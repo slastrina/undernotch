@@ -16,7 +16,8 @@ Or download the disk image from the [latest release](https://github.com/slastrin
 It is signed and notarized by Apple.
 
 It asks for two permissions: **Accessibility**, to find your menu bar icons and open their menus, and
-**Screen Recording**, to show what each icon looks like. It never connects to the internet.
+**Screen Recording**, to show what each icon looks like. The only thing it asks the internet is whether there
+is a new version.
 
 ## Use
 
@@ -25,17 +26,29 @@ It asks for two permissions: **Accessibility**, to find your menu bar icons and 
 | **Shelf**: a row of the hidden icons | clicking the menu bar button |
 | **Notch panel**: the notch grows into a grid with names | pointing at the notch |
 | **Scrolling strip**: the menu bar itself, scrollable | scrolling on the menu bar |
-| **Finder**: type a few letters, press Return | ⌃⌥Space |
+| **Finder**: type a few letters, press Return | ⌃⌥Space, or a shortcut of your own |
 
 Which view the button opens is set once, in Settings. Click an icon for its menu; right-click works too.
+In a view opened by a click or the shortcut, arrow keys choose and Return opens. Esc closes any view.
 
 To tidy the bar, turn on **Hide some icons** in Settings and pick how many stay. Or choose them by hand: hold ⌘
-and drop an icon on the Undernotch button, or drag it left past the notch. **Choose icons…** in Settings shows
+and drop an icon on the Undernotch button or an open view. To bring one back, drag it out of the shelf or the notch
+panel onto the menu bar. **Choose icons…** in Settings shows
 a | in the bar; drag icons to its right to bring them back.
 
 `undernotch://shelf` (or `strip`, `notch`, `finder`, `settings`) works from Shortcuts and scripts.
 
-It needs a Mac with a notch and works on the built-in display. External displays are untested.
+Pictures of hidden icons can only be taken while the menu bar's « is open, so Undernotch opens it for a second when you
+pause, at most every 10 minutes. Turn that off in Settings; **Refresh Icons** in the button's right-click menu does it now.
+
+It needs a Mac with a notch and works on the built-in display. External displays are untested. macOS lists about 18
+hidden icons at most, so with more than that some are missing from every view.
+
+## Updates
+
+Undernotch asks GitHub once a day for a newer release and then shows **Update Available** in the button's right-click
+menu. Nothing is downloaded: a Homebrew copy gets the command to run (`brew update && brew upgrade --cask undernotch`),
+others get the release page. The daily check can be turned off in Settings.
 
 ## Build
 

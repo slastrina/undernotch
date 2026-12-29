@@ -1,24 +1,5 @@
 import AppKit
-import Carbon.HIToolbox
 import Combine
-
-enum HotKey {
-    private static var ref: EventHotKeyRef?
-    private static var installed = false
-    static func update() {
-        if let r = ref { UnregisterEventHotKey(r); ref = nil }
-        guard Prefs.d.bool(forKey: "hotkey") else { return }
-        if !installed {
-            installed = true
-            var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-            InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
-                DispatchQueue.main.async { Panels.shared.toggle(.finder) }
-                return noErr
-            }, 1, &spec, nil, nil)
-        }
-        RegisterEventHotKey(UInt32(kVK_Space), UInt32(controlKey | optionKey), EventHotKeyID(signature: 0x554E4348, id: 1), GetApplicationEventTarget(), 0, &ref)
-    }
-}
 
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate {
     private var status: NSStatusItem!
@@ -48,18 +29,24 @@ enum HotKey {
 
         watch([.mouseMoved]) { [weak self] _ in self?.moved() }
         watch([.scrollWheel]) { [weak self] e in self?.scrolled(e) }
-        watch([.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+        watch([.leftMouseDragged, .leftMouseUp, .flagsChanged]) { [weak self] e in self?.drops.handle(e) }
+        watch([.leftMouseDown, .rightMouseDown]) { [weak self] e in
+            self?.drops.handle(e)
             // A click on the button closes by itself; closing here too would let it open again.
             if let b = Tidy.shared.button(), b.contains(Coordinates.flip(NSEvent.mouseLocation)) { self?.openAtPress = Panels.shared.open; return }
+            // With ⌘ held it may be an icon on its way into the view.
+            if self?.drops.isDragging == true { return }
             if Panels.shared.open != nil, !Panels.shared.contains(NSEvent.mouseLocation) { Panels.shared.closeAll() }
         }
-        watch([.leftMouseDown, .leftMouseDragged, .leftMouseUp, .flagsChanged]) { [weak self] e in self?.drops.handle(e) }
         drops.changed = { over in
             b.image = NSImage(systemSymbolName: over ? "tray.and.arrow.down.fill" : "chevron.down.square", accessibilityDescription: "Undernotch")
             b.contentTintColor = over ? NSColor(Look.accent) : nil
         }
+        // A view opened by pointing has no keyboard, so Esc is only seen from outside.
+        watch([.keyDown]) { e in if e.keyCode == 53, Panels.shared.open != nil, !Panels.shared.hasKeys { Panels.shared.closeAll() } }
         HotKey.update()
-        Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { _ in MainActor.assumeIsolated { _ = Task { await Model.shared.refresh(); await Model.shared.learn() } } }.tolerance = 1
+        Updates.shared.start()
+        Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { _ in MainActor.assumeIsolated { _ = Task { await Model.shared.refresh(); await Model.shared.learn(); await Model.shared.freshen() } } }.tolerance = 1
         Task { await Model.shared.refresh(full: true); await Tidy.shared.start(); await Model.shared.learn() }
 
         let args = CommandLine.arguments
@@ -108,12 +95,21 @@ enum HotKey {
             was == Prefs.button ? Panels.shared.closeAll() : Panels.shared.toggle(Prefs.button)
             return
         }
-        let m = NSMenu()
+        let m = NSMenu(), updates = Updates.shared
+        if let v = updates.available {
+            m.addItem(withTitle: "Update Available: \(v)…", action: #selector(update), keyEquivalent: "").target = self
+            m.addItem(.separator())
+        }
         m.addItem(withTitle: "Settings…", action: #selector(settings), keyEquivalent: ",").target = self
+        if !Model.shared.hidden.isEmpty { m.addItem(withTitle: "Refresh Icons", action: #selector(freshen), keyEquivalent: "").target = self }
+        if updates.available == nil { m.addItem(withTitle: "Check for Updates…", action: #selector(update), keyEquivalent: "").target = self }
+        m.addItem(.separator())
         m.addItem(withTitle: "Quit Undernotch", action: #selector(NSApplication.terminate), keyEquivalent: "q")
         status.menu = m; status.button?.performClick(nil); status.menu = nil
     }
     @objc private func settings() { SettingsWindow.show() }
+    @objc private func update() { Updates.shared.check() }
+    @objc private func freshen() { Task { await Model.shared.takePictures() } }
 
     /// undernotch://shelf, strip, notch, finder or settings, for Shortcuts and scripts.
     func application(_ a: NSApplication, open urls: [URL]) {

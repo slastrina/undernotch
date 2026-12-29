@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.1.0] - 2026-12-29
+
+- Hidden icons keep up with their apps: Undernotch takes new pictures when you pause, and **Refresh Icons** does it now.
+- Drag an icon out of the shelf or notch panel onto the menu bar to show it again. Hold ⌘ and drop one on an open view to hide it.
+- The shelf drops from its button and the notch panel grows out of the notch, unless Reduce Motion is on.
+- Choose your own keyboard shortcut and which view it opens. Arrow keys and Return work in the shelf and notch panel, and Esc closes every view.
+- Checks GitHub once a day for a new version. You can turn it off in Settings.
+- Fixed: icons could be cut in half in pictures taken while the menu bar was moving.
+
 ## [1.0.1] - 2026-12-29
 
 - Icons of apps made with Tauri, such as Rattleboard, Tokenrunway, Pakyard and Slotload, now open when clicked in a view.

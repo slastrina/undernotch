@@ -18,7 +18,9 @@
   again. Items that would not fit there are not listed at all, so some 18 hidden icons is the most it can show.
 - Capturing MenuBarAgent's window gives the bar on a clear background, and each icon is cut out of that. A hidden icon
   is drawn nowhere, so its picture is taken by opening the « for a moment, once for each new icon. The app's
-  menus need about 0.7 s to fade out first. Later changes to a hidden icon do not show until the « opens again.
+  menus need about 0.7 s to fade out first. Later changes to a hidden icon do not show until the « opens again,
+  so that is done anew once nobody has touched the Mac for 20 s: at most every 10 minutes, and once per pause.
+- Icons go on sliding for some 0.6 s after macOS lists them in their new places. Pictures wait until the bar is still.
 - During a ⌘-drag MenuBarAgent lists only the item being dragged. The layout from before the drag is used.
 - In the App Sandbox every one of these calls fails, so there can be no App Store edition with these views.
 
@@ -37,13 +39,24 @@
 - Moving another app's item takes a real ⌘-drag with the pointer. So dropping an icon on our button makes Undernotch
   do a second, quick drag to the far side of the notch. That drag must end with a mouse event without ⌘, or
   macOS goes on believing the key is held.
+- Showing one again is the same drag the other way: open the «, then drag it from left of the notch to where it was
+  dropped, but never left of the first icon that shows, where a full bar would push it out again.
+- If the app dies in the middle of a ⌘-drag, MenuBarAgent lists only the dragged item until a mouse-up arrives.
+- Dragging an icon past the notch by hand hides it only sometimes, for a reason not found. The button always works.
 - One app's items are told apart only by their order, so their ids change when they are moved.
 
 ## Views
 
 - A view opens from what is already known; pictures are refreshed after it shows.
 - Opened by a click or key it stays until the user closes it. Opened by the pointer, it goes when the pointer leaves.
+- One opened by a click or key also takes the keyboard. One opened by the pointer does not, and sees only Esc.
+- A closing view lets clicks through at once, since the click it was closed for may be meant for the bar below it.
 - The strip is a picture over the real bar. macOS has no way to scroll the real one.
+
+## Updates (`Updates.swift`)
+
+- As in Rattleboard: GitHub's `releases/latest`, 30 s after launch and then once a day. The request carries only the
+  app's name and version. Nothing is downloaded. `UNDERNOTCH_FAKE_LATEST=9.9.9` shows the message without a release.
 
 ## Limits
 
