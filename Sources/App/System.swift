@@ -176,24 +176,31 @@ enum Capture {
     }
 
     /// Crops the empty margins, and turns a dark one-colour glyph (from a
-    /// light menu bar) white, since every Undernotch surface is dark.
+    /// light menu bar) white, since every Undernotch surface is dark. The same for
+    /// the black parts of a coloured one, such as the text beside it, unless it has white as well.
     static func prepare(_ cg: CGImage, scale: CGFloat) -> NSImage? {
         let w = cg.width, h = cg.height
         var px = [UInt8](repeating: 0, count: w * h * 4)
         guard let ctx = CGContext(data: &px, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
                                   bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
         ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
-        var minX = w, maxX = -1, light = 0, colour = 0, count = 0
+        var minX = w, maxX = -1, light = 0, colour = 0, count = 0, white = 0
         for y in 0..<h { for x in 0..<w {
             let i = (y * w + x) * 4, a = Int(px[i + 3])
             guard a > 40 else { continue }
             minX = min(minX, x); maxX = max(maxX, x)
             let r = Int(px[i]) * 255 / a, g = Int(px[i + 1]) * 255 / a, b = Int(px[i + 2]) * 255 / a
+            if min(r, g, b) > 200, a > 200 { white += 1 }
             count += 1; light += (r + g + b) / 3; colour += max(r, g, b) - min(r, g, b)
         } }
         guard count > 0 else { return nil }
         if light / count < 110 && colour / count < 24 {
             for i in stride(from: 0, to: px.count, by: 4) { px[i] = px[i + 3]; px[i + 1] = px[i + 3]; px[i + 2] = px[i + 3] }
+        } else if white * 50 < count, count * 2 < (maxX - minX + 1) * h {   // not a tile that fills its place
+            for i in stride(from: 0, to: px.count, by: 4) where px[i + 3] > 0 {
+                let a = Int(px[i + 3]), r = Int(px[i]) * 255 / a, g = Int(px[i + 1]) * 255 / a, b = Int(px[i + 2]) * 255 / a
+                if max(r, g, b) < 110, max(r, g, b) - min(r, g, b) < 40 { px[i] = px[i + 3]; px[i + 1] = px[i + 3]; px[i + 2] = px[i + 3] }
+            }
         }
         guard let whole = ctx.makeImage(), let cut = whole.cropping(to: CGRect(x: minX, y: 0, width: maxX - minX + 1, height: h)) else { return nil }
         return NSImage(cgImage: cut, size: NSSize(width: CGFloat(cut.width) / scale, height: CGFloat(h) / scale))

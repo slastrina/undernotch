@@ -36,7 +36,7 @@ import Combine
             if let b = Tidy.shared.button(), b.contains(Coordinates.flip(NSEvent.mouseLocation)) { self?.openAtPress = Panels.shared.open; return }
             // With ⌘ held it may be an icon on its way into the view.
             if self?.drops.isDragging == true { return }
-            if Panels.shared.open != nil, !Panels.shared.contains(NSEvent.mouseLocation) { Panels.shared.closeAll() }
+            if Panels.shared.open != nil, !Panels.shared.pinned, !Panels.shared.contains(NSEvent.mouseLocation) { Panels.shared.closeAll() }
         }
         drops.changed = { over in
             b.image = NSImage(systemSymbolName: over ? "tray.and.arrow.down.fill" : "chevron.down.square", accessibilityDescription: "Undernotch")
@@ -50,7 +50,7 @@ import Combine
         Task { await Model.shared.refresh(full: true); await Tidy.shared.start(); await Model.shared.learn() }
 
         let args = CommandLine.arguments
-        if args.contains("--demo-only") { Model.shared.only = ["Weather", "Clipboard", "Backups", "Microphone", "Passwords", "Downloads", "Timer", "Notes", "Battery", "WiFi", "Clock", "Calendar", "Messages", "VPN", "Display", "Usage", "Coffee"] }
+        if args.contains("--demo-only") { Model.shared.demoOnly = true }
         if let i = args.firstIndex(of: "--show"), args.count > i + 1 {   // for tests and screenshots
             Panels.shared.pinned = true
             DispatchQueue.main.asyncAfter(deadline: .now() + 3) { args[i + 1] == "settings" ? SettingsWindow.show() : Surface(rawValue: args[i + 1]).map(Panels.shared.show) }

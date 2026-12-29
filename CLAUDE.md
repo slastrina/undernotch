@@ -19,5 +19,7 @@ iokig menu bar app (`com.iokig.undernotch`), Swift, AppKit windows with SwiftUI 
 - `open undernotch://…` starts the installed copy, so do not use it while testing another build.
 - Quit the installed copy first: two dividers push each other's icons around.
 - The repository is public. No keys, names of private apps or screenshots of a real menu bar.
+- Pictures for iokig.com and the README show the iokig menu bar apps with their real icons and menus (`pictures/icons`,
+  `pictures/menus`): `tools/views.sh` captures the views, `tools/pictures.swift` draws the pictures and clips.
 - Release: raise `MARKETING_VERSION`, add a CHANGELOG section, `tools/release.sh`, then the steps it prints.
 - Commits carry the user's name only.

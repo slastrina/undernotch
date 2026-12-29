@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased]
+
+- Fixed: black text beside a coloured icon, such as Tokenrunway's "78%" when a limit runs low, could not be read in the views.
+
 ## [1.1.0] - 2026-12-29
 
 - Hidden icons keep up with their apps: Undernotch takes new pictures when you pause, and **Refresh Icons** does it now.

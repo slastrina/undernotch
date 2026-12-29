@@ -19,6 +19,6 @@ move(400, 700); usleep(1_600_000); print("moved away:", open())
 move(1200, 14); usleep(200_000); scroll(-1); usleep(1_600_000); print("scroll bar:", open()); for _ in 0..<5 { scroll(-3); usleep(50000) }
 move(400, 700); usleep(3_600_000); print("moved away:", open())
 key(49, [.maskControl, .maskAlternate]); usleep(1_500_000); print("hotkey:", open())
-for k in [13, 14, 0] as [CGKeyCode] { key(k) }   // "wea"
+for k in [17, 31, 40] as [CGKeyCode] { key(k) }   // "tok"
 usleep(300_000); key(36); usleep(700_000); print("after Return:", open())
 move(home.x, home.y)

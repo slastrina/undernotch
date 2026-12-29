@@ -32,7 +32,7 @@ func desktop(_ ground: [UInt32], button: Bool = true) {
     let mid = bar / 2
     text("Sun 27 Dec  9:41", W - 50, mid - 29, 47, .medium, right: true)
     for (i, n) in ["switch.2", "wifi", "battery.75percent"].enumerated() { symbol(n, W - 520 - CGFloat(i) * 105, mid, 42) }
-    if button { symbol("chevron.down.square", W - 900, mid, 46); text("8", W - 860, mid - 29, 47, .medium) }
+    if button { symbol("chevron.down.square", W - 900, mid, 46); text("6", W - 860, mid - 29, 47, .medium) }
     for (i, t) in ["Finder", "File", "Edit"].enumerated() { text(t, [60, 270, 400][i], mid - 29, 47, i == 0 ? .bold : .medium) }
     c(0x000000).setFill(); NSBezierPath(roundedRect: box(notch.x, -60, notch.w, bar + 60), xRadius: 36, yRadius: 36).fill()
 }
@@ -50,19 +50,31 @@ func view(_ n: String, _ x: CGFloat, _ y: CGFloat, _ s: CGFloat) {
 let warm: [UInt32] = [0xD9583B, 0xF6B08A, 0x8F2F3C, 0x4A1C33], sea: [UInt32] = [0x176B87, 0x86C8BC, 0x0F4C64, 0x0B2F44]
 let plum: [UInt32] = [0x6B2D5C, 0xF0A07C, 0x4A1C48, 0x2B1130], ink: [UInt32] = [0x2C3E7A, 0xF2B880, 0x1E2B5C, 0x131B3D], brick: [UInt32] = [0xB23A48, 0xF7B48E, 0x7A2233, 0x43142A]
 let mid = notch.x + notch.w / 2
+// The shelf hangs under its button. In it and in the notch panel, places are in the captured view's own pixels.
+let shelfAt = CGPoint(x: W - 860 - 572 * k / 2, y: bar + 24)
+func inShelf(_ x: CGFloat) -> CGPoint { CGPoint(x: shelfAt.x + x * k, y: shelfAt.y + 40 * k) }
+let panelAt = mid - 736 * k / 2, panelTall: CGFloat = 396 * k
 
 // MARK: the clip
 
-/// A sample app's menu, beside the notch, where macOS opens a hidden item's menu.
-func menu(_ rows: [String], over: Int?) {
-    let x = notch.x + notch.w + 14, y = bar + 10, w: CGFloat = 640, row: CGFloat = 84
-    NSGraphicsContext.saveGraphicsState(); let sh = NSShadow(); sh.shadowColor = c(0, 0.35); sh.shadowBlurRadius = 50; sh.shadowOffset = NSSize(width: 0, height: -16); sh.set()
-    c(0xF4EFEC).setFill(); NSBezierPath(roundedRect: box(x, y, w, row * CGFloat(rows.count) + 32), xRadius: 30, yRadius: 30).fill(); NSGraphicsContext.restoreGraphicsState()
-    for (i, t) in rows.enumerated() {
-        let top = y + 16 + row * CGFloat(i)
-        if over == i { c(0xB23A48).setFill(); NSBezierPath(roundedRect: box(x + 14, top, w - 28, row), xRadius: 18, yRadius: 18).fill() }
-        text(t, x + 44, top + 15, 44, .regular, over == i ? .white : c(0x2A2224))
+/// An app's own menu, as on its page on iokig.com, beside the notch, where macOS opens a hidden item's menu.
+let menuScale: CGFloat = 1.45, menuAt = CGPoint(x: notch.x + notch.w - 20, y: bar - 32)
+func menu(_ n: String) {
+    let i = NSImage(contentsOfFile: "pictures/menus/\(n).webp")!.representations[0]
+    NSGraphicsContext.saveGraphicsState()
+    if n == "slotload" {   // its shadow is cut off at the picture's edge, so it gets a new one
+        let o = inMenu(30, 30), body = NSBezierPath(roundedRect: box(o.x, o.y, 597 * menuScale, 1220 * menuScale), xRadius: 16 * menuScale, yRadius: 16 * menuScale)
+        NSGraphicsContext.saveGraphicsState(); let sh = NSShadow(); sh.shadowColor = c(0, 0.4); sh.shadowBlurRadius = 60; sh.shadowOffset = NSSize(width: 0, height: -18); sh.set()
+        c(0x2A2B33).setFill(); body.fill(); NSGraphicsContext.restoreGraphicsState(); body.addClip()
     }
+    i.draw(in: box(menuAt.x, menuAt.y, CGFloat(i.pixelsWide) * menuScale, CGFloat(i.pixelsHigh) * menuScale), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+    NSGraphicsContext.restoreGraphicsState()
+}
+func inMenu(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: menuAt.x + x * menuScale, y: menuAt.y + y * menuScale) }
+/// Tokenrunway's item as it is in the bar, with the red icon for a limit that runs out.
+func runway(_ x: CGFloat, _ y: CGFloat) {
+    NSImage(contentsOfFile: "pictures/icons/tokenrunway.png")!.draw(in: box(x - 88, y - 34, 68, 68))
+    text("78%", x - 14, y - 29, 47, .medium)
 }
 /// 0…1 while something appears, stays and goes.
 func shown(_ t: Double, _ from: Double, _ to: Double) -> CGFloat { max(0, min(1, min((t - from) / 0.16, (to - t) / 0.12))) }
@@ -99,15 +111,15 @@ func film(_ file: String, length: Double, tall: Int, path: [(Double, CGPoint)], 
 }
 /// An icon goes from the shelf into the bar, and back behind the notch. It ends as it began, so it loops.
 func dragClip() throws {
-    let button = CGPoint(x: W - 872, y: bar / 2), away = CGPoint(x: 2060, y: 560), place = CGPoint(x: W - 1040, y: bar / 2), aside = CGPoint(x: W - 1130, y: 330)
-    let shelf = CGPoint(x: W - 860 - 720 * k / 2, y: bar + 24), timer = CGPoint(x: shelf.x + 140 * k, y: shelf.y + 40 * k)
+    let button = CGPoint(x: W - 872, y: bar / 2), away = CGPoint(x: 2060, y: 560), place = CGPoint(x: W - 1050, y: bar / 2), aside = CGPoint(x: W - 1170, y: 330)
+    let icon = inShelf(61)
     let accent = c(0xF5734A), out = 2.5, landed = 3.7, back = 5.5, hidden = 6.7
     func carried(_ p: CGPoint, ring: Bool) {
-        let tile = NSBezierPath(roundedRect: box(p.x - 46, p.y - 46, 92, 92), xRadius: 24, yRadius: 24)
+        let tile = NSBezierPath(roundedRect: box(p.x - 112, p.y - 46, 224, 92), xRadius: 24, yRadius: 24)
         c(0x1C1A1C).setFill(); tile.fill(); tile.lineWidth = ring ? 7 : 3; (ring ? accent : c(0xFFFFFF, 0.3)).setStroke(); tile.stroke()
-        symbol("timer", p.x, p.y, 46)
+        runway(p.x, p.y)
     }
-    try film("drag", length: 8, tall: 900, path: [(0, away), (0.3, away), (1, button), (1.4, button), (2.1, timer), (out, timer), (3.4, place), (3.8, place), (4.3, aside), (4.6, aside), (5.1, place), (back, place), (6.3, button), (6.9, button), (7.7, away), (8, away)],
+    try film("drag", length: 8, tall: 900, path: [(0, away), (0.3, away), (1, button), (1.4, button), (2.1, icon), (out, icon), (3.4, place), (3.8, place), (4.3, aside), (4.6, aside), (5.1, place), (back, place), (6.3, button), (6.9, button), (7.7, away), (8, away)],
              presses: [1.1...1.25, 2.3...landed, 5.3...hidden]) { t, p in
         desktop(warm, button: false)
         let inBar = t >= landed && t < hidden, over = t > 6.1 && t < hidden
@@ -115,9 +127,9 @@ func dragClip() throws {
             let i = NSImage(systemSymbolName: "tray.and.arrow.down.fill", accessibilityDescription: nil)!.withSymbolConfiguration(.init(pointSize: 46, weight: .medium).applying(.init(paletteColors: [accent])))!
             i.draw(in: box(W - 900 - i.size.width / 2, bar / 2 - i.size.height / 2, i.size.width, i.size.height))
         } else { symbol("chevron.down.square", W - 900, bar / 2, 46) }
-        text(inBar ? "7" : "8", W - 860, bar / 2 - 29, 47, .medium)
-        if inBar, t < back { symbol("timer", place.x, place.y, 46) }
-        fade(shown(t, 1.15, landed + 0.12)) { view("shelf", shelf.x, shelf.y, k) }
+        text(inBar ? "5" : "6", W - 860, bar / 2 - 29, 47, .medium)
+        if inBar, t < back { runway(place.x, place.y) }
+        fade(shown(t, 1.15, landed + 0.12)) { view("shelf", shelfAt.x, shelfAt.y, k) }
         if t >= out, t < landed { carried(p, ring: p.y < bar) }
         if t >= back, t < hidden { carried(p, ring: over) }
         fade(shown(t, 4.8, hidden + 0.2)) {   // the key being held
@@ -129,28 +141,28 @@ func dragClip() throws {
     }
 }
 func clip() throws {
-    let button = CGPoint(x: W - 872, y: bar / 2), weather = CGPoint(x: 1936, y: 226), rowOne = CGPoint(x: 1760, y: bar + 66), away = CGPoint(x: 2060, y: 800)
-    let atNotch = CGPoint(x: mid, y: 70), timer = CGPoint(x: mid, y: 262)
-    let path: [(Double, CGPoint)] = [(0, away), (0.3, away), (1.1, button), (1.9, button), (2.6, weather), (3.0, weather), (3.6, rowOne), (4.3, rowOne), (5.1, atNotch), (5.9, atNotch), (6.5, timer), (6.9, timer), (7.5, rowOne), (8.3, rowOne), (9.2, away), (10, away)]
-    try film("clip", length: 10, tall: 1221, path: path, presses: [1.3, 2.8, 4.2, 6.7, 8.2].map { $0...($0 + 0.14) }) { t, _ in
+    let button = CGPoint(x: W - 872, y: bar / 2), slotload = inShelf(431), eject = inMenu(535, 203), review = inMenu(278, 285), away = CGPoint(x: 2060, y: 800)
+    let atNotch = CGPoint(x: mid, y: 70), pakyard = CGPoint(x: panelAt + 136 * k, y: 290 * k)
+    let path: [(Double, CGPoint)] = [(0, away), (0.3, away), (1.1, button), (1.9, button), (2.6, slotload), (3.0, slotload), (3.7, eject), (4.5, eject), (5.2, atNotch), (5.9, atNotch), (6.5, pakyard), (6.9, pakyard), (7.6, review), (8.6, review), (9.2, away), (10, away)]
+    try film("clip", length: 10, tall: 1221, path: path, presses: [1.3, 2.8, 4.4, 6.7, 8.5].map { $0...($0 + 0.14) }) { t, _ in
         desktop(warm)
         let g = NSGraphicsContext.current!.cgContext
-        fade(shown(t, 1.33, 2.86)) { view("shelf", W - 860 - 720 * k / 2, bar + 24, k) }
-        fade(shown(t, 2.9, 4.3)) { menu(["Sunny, 24°", "Tomorrow: cloudy", "Weather settings…"], over: t > 3.5 ? 0 : nil) }
-        let open = shown(t, 5.0, 6.76), ease = 1 - pow(1 - open, 3)
+        fade(shown(t, 1.33, 2.86)) { view("shelf", shelfAt.x, shelfAt.y, k) }
+        fade(shown(t, 2.9, 4.55)) { menu("slotload") }
+        let open = shown(t, 5.1, 6.76), ease = 1 - pow(1 - open, 3)
         if open > 0 {   // the notch grows into its panel
-            let w = notch.w + (736 * k - notch.w) * ease, h = bar + (548 * k - bar) * ease
-            g.saveGState(); NSBezierPath(roundedRect: box(mid - w / 2, -80, w, h + 80), xRadius: 50, yRadius: 50).addClip(); view("notch", mid - 736 * k / 2, 0, k); g.restoreGState()
+            let w = notch.w + (736 * k - notch.w) * ease, h = bar + (panelTall - bar) * ease
+            g.saveGState(); NSBezierPath(roundedRect: box(mid - w / 2, -80, w, h + 80), xRadius: 50, yRadius: 50).addClip(); view("notch", panelAt, 0, k); g.restoreGState()
         }
-        fade(shown(t, 6.8, 8.3)) { menu(["25:00 left", "Pause", "New timer…"], over: t > 7.4 ? 0 : nil) }
-        fade(shown(t, 0.5, 4.2)) { text("Click the button", 110, 1040, 84, .bold) }
-        fade(shown(t, 4.6, 8.6)) { text("Or point at the notch", 110, 1040, 84, .bold) }
+        fade(shown(t, 6.8, 8.65)) { menu("pakyard") }
+        fade(shown(t, 0.5, 4.6)) { text("Click the button", 110, 1040, 84, .bold) }
+        fade(shown(t, 4.8, 9.2)) { text("Or point at the notch", 110, 1040, 84, .bold) }
     }
 }
 if CommandLine.arguments.contains("clip") { try clip(); try dragClip(); exit(0) }
 
-shot("1-shelf", "Your hidden icons, back", "One click on the menu bar button, and there they are.", warm) { view("shelf", W - 860 - 720 * k / 2, bar + 24, k) }
-shot("2-notch", "Point at the notch", "It opens into a grid of your icons. Name any of them.", sea) { view("notch", mid - 736 * k / 2, 0, k) }
+shot("1-shelf", "Your hidden icons, back", "One click on the menu bar button, and there they are.", warm) { view("shelf", shelfAt.x, shelfAt.y, k) }
+shot("2-notch", "Point at the notch", "It opens into a grid of your icons. Name any of them.", sea) { view("notch", panelAt, 0, k) }
 shot("3-strip", "Scroll the menu bar", "Every icon you have, left and right.", plum, button: false) { view("strip", notch.x + notch.w - 1, 0, bar / 64) }
 shot("4-finder", "Type a few letters", "Press Control-Option-Space, then Return to open the menu.", ink) { view("finder", 1000, 250, 1.3) }
 shot("5-settings", "Use one way, or all four", "Give any icon a name, so you can find it.", brick) { view("settings", 1700, 210, 1.05) }

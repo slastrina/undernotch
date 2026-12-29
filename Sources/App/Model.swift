@@ -26,8 +26,8 @@ enum Surface: String, CaseIterable, Identifiable {
     private(set) var bar = Bar()
     /// Items right of the divider.
     @Published private(set) var kept = 0
-    /// For pictures: leaves out items that are not from tools/demo-items.
-    var only: Set<String>?
+    /// For pictures: only the items of tools/demo-items, all as if hidden.
+    var demoOnly = false
     private var busy = false
     let drops = DropWatch()
 
@@ -59,8 +59,8 @@ enum Surface: String, CaseIterable, Identifiable {
         canPress = Permissions.canPress; canCapture = Permissions.canCapture
         look()
         guard let area else { items = []; hidden = []; return }
-        let show = { (i: MenuItem) in self.only.map { $0.contains(i.name) || i.isSystem } ?? true }
-        let next = bar.items.filter(show), gone = bar.hidden(in: area).filter(show)
+        let show = { (i: MenuItem) in !self.demoOnly || i.isSystem || i.key.hasPrefix("demo#") }
+        let next = bar.items.filter(show), gone = demoOnly ? next.filter { !$0.isSystem } : bar.hidden(in: area)
         if next != items { items = next }
         if gone != hidden { hidden = gone }
         if bar.behind != nil, bar.kept != kept { kept = bar.kept }
