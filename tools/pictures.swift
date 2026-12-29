@@ -1,5 +1,6 @@
 // Sets the views in pictures/views (real window captures, see SPEC.md) on a drawn desktop:
 // swift tools/pictures.swift  ->  pictures/shots/*.jpg at 2880×1800
+// swift tools/pictures.swift clip  ->  build/clip.mp4, the animation on iokig.com (needs ffmpeg)
 import AppKit
 func c(_ h: UInt32, _ a: CGFloat = 1) -> NSColor { NSColor(srgbRed: CGFloat(h >> 16 & 255) / 255, green: CGFloat(h >> 8 & 255) / 255, blue: CGFloat(h & 255) / 255, alpha: a) }
 let W: CGFloat = 2880, H: CGFloat = 1800
@@ -15,9 +16,12 @@ func symbol(_ n: String, _ x: CGFloat, _ mid: CGFloat, _ size: CGFloat) {
 }
 let k: CGFloat = 1.9, bar: CGFloat = 64 * k          // the menu bar at 1.9 times a Retina screen's pixels
 let notch = (x: CGFloat(760), w: 370 * k)
-func shot(_ file: String, _ title: String, _ line: String, _ ground: [UInt32], button: Bool = true, _ draw: () -> Void) {
+func canvas() -> NSBitmapImageRep {
     let r = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(W), pixelsHigh: Int(H), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
     NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: r); NSGraphicsContext.current!.imageInterpolation = .high
+    return r
+}
+func desktop(_ ground: [UInt32], button: Bool = true) {
     c(ground[0]).setFill(); NSRect(x: 0, y: 0, width: W, height: H).fill()
     c(ground[1]).setFill(); NSBezierPath(ovalIn: box(1980, 760, 700, 700)).fill()
     for (i, y) in [CGFloat(1240), 1450].enumerated() {
@@ -31,7 +35,9 @@ func shot(_ file: String, _ title: String, _ line: String, _ ground: [UInt32], b
     if button { symbol("chevron.down.square", W - 900, mid, 46); text("8", W - 860, mid - 29, 47, .medium) }
     for (i, t) in ["Finder", "File", "Edit"].enumerated() { text(t, [60, 270, 400][i], mid - 29, 47, i == 0 ? .bold : .medium) }
     c(0x000000).setFill(); NSBezierPath(roundedRect: box(notch.x, -60, notch.w, bar + 60), xRadius: 36, yRadius: 36).fill()
-    draw()
+}
+func shot(_ file: String, _ title: String, _ line: String, _ ground: [UInt32], button: Bool = true, _ draw: () -> Void) {
+    let r = canvas(); desktop(ground, button: button); draw()
     text(title, 150, 1310, 128, .bold); text(line, 156, 1490, 60, .medium, c(0xFFFFFF, 0.94))
     try! r.representation(using: .jpeg, properties: [.compressionFactor: 0.93])!.write(to: URL(fileURLWithPath: "pictures/shots/\(file).jpg"))
 }
@@ -44,6 +50,65 @@ func view(_ n: String, _ x: CGFloat, _ y: CGFloat, _ s: CGFloat) {
 let warm: [UInt32] = [0xD9583B, 0xF6B08A, 0x8F2F3C, 0x4A1C33], sea: [UInt32] = [0x176B87, 0x86C8BC, 0x0F4C64, 0x0B2F44]
 let plum: [UInt32] = [0x6B2D5C, 0xF0A07C, 0x4A1C48, 0x2B1130], ink: [UInt32] = [0x2C3E7A, 0xF2B880, 0x1E2B5C, 0x131B3D], brick: [UInt32] = [0xB23A48, 0xF7B48E, 0x7A2233, 0x43142A]
 let mid = notch.x + notch.w / 2
+
+// MARK: the clip
+
+/// A sample app's menu, beside the notch, where macOS opens a hidden item's menu.
+func menu(_ rows: [String], over: Int?) {
+    let x = notch.x + notch.w + 14, y = bar + 10, w: CGFloat = 640, row: CGFloat = 84
+    NSGraphicsContext.saveGraphicsState(); let sh = NSShadow(); sh.shadowColor = c(0, 0.35); sh.shadowBlurRadius = 50; sh.shadowOffset = NSSize(width: 0, height: -16); sh.set()
+    c(0xF4EFEC).setFill(); NSBezierPath(roundedRect: box(x, y, w, row * CGFloat(rows.count) + 32), xRadius: 30, yRadius: 30).fill(); NSGraphicsContext.restoreGraphicsState()
+    for (i, t) in rows.enumerated() {
+        let top = y + 16 + row * CGFloat(i)
+        if over == i { c(0xB23A48).setFill(); NSBezierPath(roundedRect: box(x + 14, top, w - 28, row), xRadius: 18, yRadius: 18).fill() }
+        text(t, x + 44, top + 15, 44, .regular, over == i ? .white : c(0x2A2224))
+    }
+}
+func clip() throws {
+    let fps = 30.0, length = 10.0, tall = 1221
+    // where the pointer is, by time; it eases from one stop to the next
+    let button = CGPoint(x: W - 872, y: bar / 2), weather = CGPoint(x: 1936, y: 226), rowOne = CGPoint(x: 1760, y: bar + 66), away = CGPoint(x: 2060, y: 800)
+    let atNotch = CGPoint(x: mid, y: 70), timer = CGPoint(x: mid, y: 262)
+    let path: [(Double, CGPoint)] = [(0, away), (0.3, away), (1.1, button), (1.9, button), (2.6, weather), (3.0, weather), (3.6, rowOne), (4.3, rowOne), (5.1, atNotch), (5.9, atNotch), (6.5, timer), (6.9, timer), (7.5, rowOne), (8.3, rowOne), (9.2, away), (length, away)]
+    let clicks = [1.3, 2.8, 4.2, 6.7, 8.2]
+    func pointer(_ t: Double) -> CGPoint {
+        let i = path.lastIndex { $0.0 <= t }!; guard i + 1 < path.count else { return path[i].1 }
+        let (a, p) = path[i], (b, q) = path[i + 1], u = (t - a) / (b - a), e = u * u * (3 - 2 * u)
+        return CGPoint(x: p.x + (q.x - p.x) * e, y: p.y + (q.y - p.y) * e)
+    }
+    /// 0…1 while something appears, stays and goes.
+    func shown(_ t: Double, _ from: Double, _ to: Double) -> CGFloat { max(0, min(1, min((t - from) / 0.16, (to - t) / 0.12))) }
+    let f = Process(), pipe = Pipe(); f.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+    f.arguments = ["ffmpeg", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", "\(Int(W))x\(Int(H))", "-r", "\(Int(fps))", "-i", "-", "-vf", "crop=\(Int(W)):\(tall):0:0,scale=1920:814:flags=lanczos",
+                   "-c:v", "libx264", "-crf", "20", "-preset", "slow", "-pix_fmt", "yuv420p", "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-movflags", "+faststart", "-an", "build/clip.mp4"]
+    f.standardInput = pipe; try f.run()
+    for n in 0..<Int(length * fps) { autoreleasepool {
+        let t = Double(n) / fps, r = canvas(); desktop(warm)
+        let g = NSGraphicsContext.current!.cgContext
+        func fade(_ a: CGFloat, _ d: () -> Void) { guard a > 0 else { return }; g.saveGState(); g.setAlpha(a); g.beginTransparencyLayer(auxiliaryInfo: nil); d(); g.endTransparencyLayer(); g.restoreGState() }
+        fade(shown(t, 1.33, 2.86)) { view("shelf", W - 860 - 720 * k / 2, bar + 24, k) }
+        fade(shown(t, 2.9, 4.3)) { menu(["Sunny, 24°", "Tomorrow: cloudy", "Weather settings…"], over: t > 3.5 ? 0 : nil) }
+        let open = shown(t, 5.0, 6.76), ease = 1 - pow(1 - open, 3)
+        if open > 0 {   // the notch grows into its panel
+            let w = notch.w + (736 * k - notch.w) * ease, h = bar + (548 * k - bar) * ease
+            g.saveGState(); NSBezierPath(roundedRect: box(mid - w / 2, -80, w, h + 80), xRadius: 50, yRadius: 50).addClip(); view("notch", mid - 736 * k / 2, 0, k); g.restoreGState()
+        }
+        fade(shown(t, 6.8, 8.3)) { menu(["25:00 left", "Pause", "New timer…"], over: t > 7.4 ? 0 : nil) }
+        fade(shown(t, 0.5, 4.2)) { text("Click the button", 110, 1040, 84, .bold) }
+        fade(shown(t, 4.6, 8.6)) { text("Or point at the notch", 110, 1040, 84, .bold) }
+        let p = pointer(t), press = clicks.contains { t >= $0 && t < $0 + 0.14 } ? 0.86 : 1.0, s = 4.6 * press
+        let arrow = NSBezierPath()
+        for (i, q) in [(0.0, 0.0), (0, 17), (4, 13.2), (6.6, 19.2), (9.2, 18.1), (6.6, 12.2), (12.2, 12.2)].enumerated() {
+            let to = NSPoint(x: p.x + q.0 * s, y: H - p.y - q.1 * s); i == 0 ? arrow.move(to: to) : arrow.line(to: to)
+        }
+        arrow.close(); arrow.lineJoinStyle = .round; arrow.lineWidth = 9; c(0xFFFFFF).setStroke(); arrow.stroke(); c(0x000000).setFill(); arrow.fill()
+        NSGraphicsContext.current!.flushGraphics()
+        pipe.fileHandleForWriting.write(Data(bytesNoCopy: r.bitmapData!, count: r.bytesPerRow * Int(H), deallocator: .none))
+    } }
+    try pipe.fileHandleForWriting.close(); f.waitUntilExit()
+}
+if CommandLine.arguments.contains("clip") { try clip(); exit(0) }
+
 shot("1-shelf", "Your hidden icons, back", "One click on the menu bar button, and there they are.", warm) { view("shelf", W - 860 - 720 * k / 2, bar + 24, k) }
 shot("2-notch", "Point at the notch", "It opens into a grid of your icons. Name any of them.", sea) { view("notch", mid - 736 * k / 2, 0, k) }
 shot("3-strip", "Scroll the menu bar", "Every icon you have, left and right.", plum, button: false) { view("strip", notch.x + notch.w - 1, 0, bar / 64) }
