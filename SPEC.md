@@ -53,6 +53,15 @@
 - A closing view lets clicks through at once, since the click it was closed for may be meant for the bar below it.
 - The strip is a picture over the real bar. macOS has no way to scroll the real one.
 
+## First start (`Welcome.swift`)
+
+- Five steps: permissions, how to open, hide an icon, bring one back, start at login. Shown until finished or closed (`welcomed`).
+- The step is kept (`welcomeStep`), since macOS may restart the app once Screen Recording is allowed.
+- The two tries are real: they count as done only when `Tidy` has seen the icon move. Every step can be skipped.
+- The moving picture is drawn, with the user's own icons once there are pictures of them. Reduce Motion stops it.
+- The last page shows iokig's other Mac apps from Pakyard's list (`catalog/lists/iokig.json` in its repository): the copy in
+  `Resources` at once, then the present one from GitHub, asked for only when that page is opened.
+
 ## Updates (`Updates.swift`)
 
 - As in Rattleboard: GitHub's `releases/latest`, 30 s after launch and then once a day. The request carries only the

@@ -1,5 +1,10 @@
 # Changelog
 
+## [Unreleased]
+
+- A first start window: allow the permissions, choose how to open Undernotch, and try hiding an icon and bringing it back. **How Undernotch Works…** in the button's right-click menu shows it again.
+- The guide's last page shows the other iokig apps for the Mac.
+
 ## [1.1.1] - 2026-12-29
 
 - Fixed: black text beside a coloured icon, such as Tokenrunway's "78%" when a limit runs low, could not be read in the views.

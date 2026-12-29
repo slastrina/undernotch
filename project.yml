@@ -12,7 +12,7 @@ targets:
   Undernotch:
     type: application
     platform: macOS
-    sources: [Sources, Resources/Assets.xcassets]
+    sources: [Sources, Resources/Assets.xcassets, Resources/iokig.json]
     info:
       path: build/Info.plist
       properties:

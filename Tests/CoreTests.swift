@@ -109,6 +109,22 @@ final class CoreTests: XCTestCase {
         XCTAssertNil(Layout.step(nil, .down, rows: []))
     }
 
+    func testOtherAppsAreMacAppsWithAWebPage() throws {
+        let list = """
+        {"schema": 1, "apps": [
+          {"id": "undernotch", "name": "Undernotch", "description": "", "homepage": "https://iokig.com/undernotch", "sources": {"brew": "a"}},
+          {"id": "one", "name": "One", "description": "d", "homepage": "https://iokig.com/one", "sources": {"brew": {"id": "a", "platforms": ["macos"]}}},
+          {"id": "game", "name": "Game", "description": "", "homepage": "https://iokig.com/game", "sources": {"appstore": "x"}},
+          {"id": "win", "name": "Win", "description": "", "homepage": "https://iokig.com/win", "platforms": ["windows"], "sources": {"brew": "a"}},
+          {"id": "file", "name": "File", "description": "", "homepage": "file:///etc/hosts", "sources": {"brew": "a"}},
+          {"id": "none", "name": "None", "description": "", "sources": {"brew": "a"}}]}
+        """
+        XCTAssertEqual(AppList.others(Data(list.utf8))?.map(\.id), ["one"])
+        XCTAssertNil(AppList.others(Data("404: Not Found".utf8)))
+        let bundled = try Data(contentsOf: URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../Resources/iokig.json"))
+        XCTAssertEqual(AppList.others(bundled)?.first?.id, "pakyard")
+    }
+
     func testOnlyTheBarTakesAnIconBack() {
         let a = NotchArea(screen: CGRect(x: 0, y: 0, width: 1728, height: 1117), notch: CGRect(x: 770, y: 0, width: 188, height: 32))
         XCTAssertTrue(Layout.isBar(CGPoint(x: 1200, y: 10), in: a))

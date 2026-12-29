@@ -40,8 +40,9 @@ import Combine
         }
         drops.changed = { over in
             b.image = NSImage(systemSymbolName: over ? "tray.and.arrow.down.fill" : "chevron.down.square", accessibilityDescription: "Undernotch")
-            b.contentTintColor = over ? NSColor(Look.accent) : nil
+            b.contentTintColor = over || Welcome.shared.pointing ? NSColor(Look.accent) : nil
         }
+        Welcome.shared.$pointing.sink { b.contentTintColor = $0 ? NSColor(Look.accent) : nil }.store(in: &bag)
         // A view opened by pointing has no keyboard, so Esc is only seen from outside.
         watch([.keyDown]) { e in if e.keyCode == 53, Panels.shared.open != nil, !Panels.shared.hasKeys { Panels.shared.closeAll() } }
         HotKey.update()
@@ -53,10 +54,8 @@ import Combine
         if args.contains("--demo-only") { Model.shared.demoOnly = true }
         if let i = args.firstIndex(of: "--show"), args.count > i + 1 {   // for tests and screenshots
             Panels.shared.pinned = true
-            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { args[i + 1] == "settings" ? SettingsWindow.show() : Surface(rawValue: args[i + 1]).map(Panels.shared.show) }
-        } else if !Prefs.d.bool(forKey: "welcomed") || !Permissions.canPress {
-            Prefs.d.set(true, forKey: "welcomed"); SettingsWindow.show()
-        }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { Self.show(args[i + 1]) }
+        } else if !Prefs.d.bool(forKey: "welcomed") { Welcome.shared.show() } else if !Permissions.canPress { SettingsWindow.show() }
         if let i = args.firstIndex(of: "--press"), args.count > i + 1 {
             DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) {
                 let m = Model.shared
@@ -100,6 +99,7 @@ import Combine
             m.addItem(withTitle: "Update Available: \(v)…", action: #selector(update), keyEquivalent: "").target = self
             m.addItem(.separator())
         }
+        m.addItem(withTitle: "How Undernotch Works…", action: #selector(guide), keyEquivalent: "").target = self
         m.addItem(withTitle: "Settings…", action: #selector(settings), keyEquivalent: ",").target = self
         if !Model.shared.hidden.isEmpty { m.addItem(withTitle: "Refresh Icons", action: #selector(freshen), keyEquivalent: "").target = self }
         if updates.available == nil { m.addItem(withTitle: "Check for Updates…", action: #selector(update), keyEquivalent: "").target = self }
@@ -108,13 +108,19 @@ import Combine
         status.menu = m; status.button?.performClick(nil); status.menu = nil
     }
     @objc private func settings() { SettingsWindow.show() }
+    @objc private func guide() { Welcome.shared.show() }
     @objc private func update() { Updates.shared.check() }
     @objc private func freshen() { Task { await Model.shared.takePictures() } }
 
-    /// undernotch://shelf, strip, notch, finder or settings, for Shortcuts and scripts.
-    func application(_ a: NSApplication, open urls: [URL]) {
-        for u in urls { if let s = Surface(rawValue: u.host ?? "") { Panels.shared.show(s) } else { SettingsWindow.show() } }
+    private static func show(_ name: String) {
+        if let s = Surface(rawValue: name) { Panels.shared.show(s) } else if name == "welcome" { Welcome.shared.show() } else { SettingsWindow.show() }
     }
+
+    /// undernotch://shelf, strip, notch, finder, settings or welcome, for Shortcuts and scripts.
+    func application(_ a: NSApplication, open urls: [URL]) {
+        for u in urls { Self.show(u.host ?? "") }
+    }
+    func applicationShouldTerminate(_ a: NSApplication) -> NSApplication.TerminateReply { Welcome.shared.quitting = true; return .terminateNow }
     func applicationShouldHandleReopen(_ a: NSApplication, hasVisibleWindows: Bool) -> Bool { SettingsWindow.show(); return false }
 }
 

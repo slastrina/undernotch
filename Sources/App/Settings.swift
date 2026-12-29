@@ -21,7 +21,6 @@ struct SettingsView: View {
     @ObservedObject var model = Model.shared
     @ObservedObject var divider = Tidy.shared
     @AppStorage("hide") var hide = false
-    @AppStorage("keep") var keep = 4
     @AppStorage("button") var button = Surface.shelf.rawValue
     @AppStorage("hover") var hover = Surface.notch.rawValue
     @AppStorage("scroll") var scroll = true
@@ -31,8 +30,6 @@ struct SettingsView: View {
     @AppStorage("updateCheck") var updateCheck = true
     @AppStorage("shortcutView") var shortcutView = Surface.finder.rawValue
     @ObservedObject var updates = Updates.shared
-    @State private var login = SMAppService.mainApp.status == .enabled
-    @State private var problem: String?
 
     var body: some View {
         Form {
@@ -40,16 +37,13 @@ struct SettingsView: View {
                 Text("This Mac has no display with a notch turned on, so nothing is hidden behind one.")
             }
             Section("Permissions") {
-                permission("Accessibility", "To find your menu bar icons and open their menus.", model.canPress) { Permissions.askPress() }
-                permission("Screen Recording", "To show each item's real icon. Pictures never leave your Mac.", model.canCapture) { Permissions.askCapture() }
+                PermissionRow(title: "Accessibility", why: "To find your menu bar icons and open their menus.", on: model.canPress) { Permissions.askPress() }
+                PermissionRow(title: "Screen Recording", why: "To show each item's real icon. Pictures never leave your Mac.", on: model.canCapture) { Permissions.askCapture() }
             }
             Section("Tidy the menu bar") {
                 Toggle("Hide some icons", isOn: $hide).disabled(divider.busy || model.area == nil)
                 if hide {
-                    Stepper(value: Binding(get: { model.kept }, set: { n in keep = n; Task { await divider.place(keep: n) } }), in: 0...max(model.kept, reachable)) {
-                        HStack { Text("Icons to keep showing"); Spacer(); if divider.busy { ProgressView().controlSize(.small) } else { Text("\(model.kept)").monospacedDigit() } }
-                    }
-                    .disabled(divider.busy || divider.arranging)
+                    KeepStepper()
                     HStack {
                         Text(divider.arranging ? "Hold ⌘ and drag icons in the menu bar. Those left of the | will be hidden." : "To hide one icon, hold ⌘ and drop it on the Undernotch button. To bring one back, drag it out of the shelf or notch panel onto the menu bar.")
                             .font(.callout).foregroundStyle(.secondary)
@@ -96,10 +90,8 @@ struct SettingsView: View {
                 }
             }
             Section {
-                Toggle("Open at login", isOn: $login).onChange(of: login) { _, on in
-                    do { on ? try SMAppService.mainApp.register() : try SMAppService.mainApp.unregister(); problem = nil } catch { problem = error.localizedDescription; login = !on }
-                }
-                if let problem { Text(problem).foregroundStyle(.red) }
+                LoginToggle()
+                Button("How Undernotch Works…") { Welcome.shared.show() }
                 Link("Undernotch by iokig", destination: URL(string: "https://iokig.com/undernotch")!)
             }
         }
@@ -111,14 +103,48 @@ struct SettingsView: View {
         }
     }
 
-    private var reachable: Int { model.items.filter { !$0.isSystem }.count }
+}
 
-    func permission(_ title: String, _ why: String, _ on: Bool, ask: @escaping () -> Void) -> some View {
+struct PermissionRow: View {
+    let title: String, why: String, on: Bool
+    let ask: () -> Void
+    var body: some View {
         HStack {
-            VStack(alignment: .leading) { Text(title); Text(why).font(.callout).foregroundStyle(.secondary) }
+            VStack(alignment: .leading) { Text(title); Text(why).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
             Spacer()
             if on { Label("On", systemImage: "checkmark.circle.fill").foregroundStyle(.green) } else { Button("Allow…", action: ask) }
         }
+    }
+}
+
+/// How many icons stay right of the divider.
+struct KeepStepper: View {
+    @ObservedObject var model = Model.shared
+    @ObservedObject var divider = Tidy.shared
+    @AppStorage("keep") var keep = 4
+    var body: some View {
+        Stepper(value: Binding(get: { model.kept }, set: { n in keep = n; Task { await divider.place(keep: n) } }), in: 0...max(model.kept, model.items.filter { !$0.isSystem }.count)) {
+            HStack { Text("Icons to keep showing"); Spacer(); if divider.busy { ProgressView().controlSize(.small) } else { Text("\(model.kept)").monospacedDigit() } }
+        }
+        .disabled(divider.busy || divider.arranging)
+    }
+}
+
+struct LoginToggle: View {
+    var asSwitch = false
+    @State private var login = SMAppService.mainApp.status == .enabled
+    @State private var problem: String?
+    var body: some View {
+        Group {
+            if asSwitch {
+                HStack { Text("Open at login").accessibilityHidden(true); Spacer(); Toggle("Open at login", isOn: $login).labelsHidden().toggleStyle(.switch).controlSize(.small) }
+            } else { Toggle("Open at login", isOn: $login) }
+        }
+        .onChange(of: login) { _, on in
+            guard on != (SMAppService.mainApp.status == .enabled) else { return }
+            do { on ? try SMAppService.mainApp.register() : try SMAppService.mainApp.unregister(); problem = nil } catch { problem = error.localizedDescription; login = !on }
+        }
+        if let problem { Text(problem).foregroundStyle(.red) }
     }
 }
 

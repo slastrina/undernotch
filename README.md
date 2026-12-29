@@ -16,10 +16,13 @@ Or download the disk image from the [latest release](https://github.com/slastrin
 It is signed and notarized by Apple.
 
 It asks for two permissions: **Accessibility**, to find your menu bar icons and open their menus, and
-**Screen Recording**, to show what each icon looks like. The only thing it asks the internet is whether there
-is a new version.
+**Screen Recording**, to show what each icon looks like. It uses the internet to ask GitHub whether there is a new
+version, and for the list of other iokig apps on the last page of the first start guide.
 
 ## Use
+
+The first start walks you through the permissions, the choices below, and hiding an icon and bringing it back. See it again
+with **How Undernotch Works…** in the button's right-click menu.
 
 | View | Open it by |
 |---|---|
@@ -36,7 +39,7 @@ and drop an icon on the Undernotch button or an open view. To bring one back, dr
 panel onto the menu bar. **Choose icons…** in Settings shows
 a | in the bar; drag icons to its right to bring them back.
 
-`undernotch://shelf` (or `strip`, `notch`, `finder`, `settings`) works from Shortcuts and scripts.
+`undernotch://shelf` (or `strip`, `notch`, `finder`, `settings`, `welcome`) works from Shortcuts and scripts.
 
 Pictures of hidden icons can only be taken while the menu bar's « is open, so Undernotch opens it for a second when you
 pause, at most every 10 minutes. Turn that off in Settings; **Refresh Icons** in the button's right-click menu does it now.

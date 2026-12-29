@@ -8,6 +8,9 @@ import AppKit
     /// While arranging, the divider is a visible bar and hides nothing.
     @Published var arranging = false { didSet { if arranging != oldValue { fit() } } }
     @Published private(set) var busy = false
+    /// How many icons were hidden and brought back by dragging, for the welcome window.
+    @Published private(set) var hides = 0
+    @Published private(set) var shows = 0
     private var item: NSStatusItem?
     private var length = Layout.dividerLength
     /// Where the divider's right end was when its length was last worked out.
@@ -178,7 +181,7 @@ import AppKit
                 .map(\.frame).min(by: { abs($0.midX - near) < abs($1.midX - near) }) else { break }
             // Dropped on the far side of the notch, it goes to the left end, behind the «.
             await drag(from: CGPoint(x: from.midX, y: from.midY), to: CGPoint(x: area.notch.minX - 100, y: from.midY))
-            if let kept = await landed(), kept < bar.kept { break }
+            if let kept = await landed(), kept < bar.kept { hides += 1; break }
         }
         busy = false
         await Model.shared.refresh(full: true)
@@ -204,7 +207,7 @@ import AppKit
             model.close()
             if item == nil { try? await Task.sleep(for: .milliseconds(700)) } else { _ = await landed() }
             // Try again only if nothing moved: one app's items are told apart by their order.
-            if model.look().items.map(\.name) != before { break }
+            if model.look().items.map(\.name) != before { shows += 1; break }
         }
         model.close()
         busy = false
