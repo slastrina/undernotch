@@ -9,6 +9,9 @@
 - **Pressing a hidden item there opens its own menu, beside the notch, while it stays hidden.** Asking the item's own
   app does not work: apps stop listing an item once it is hidden, and saved references to it fail.
 - Each listed item belongs to its app's process, so its name is known.
+- Apps made with Tauri cover their button with a view that sees real clicks only: a press answers "success" and nothing
+  opens, in the same time as an icon that works. Their program contains the view's name, `TaoTrayTarget`, so those get a
+  real click, the same way as a right-click below. Electron apps handle presses themselves.
 - Right-clicks have no Accessibility action. Undernotch opens the «, sends a real right-click, and closes the « once the
   menu is gone.
 - Pressing « lays the hidden items out left of the notch, over the app's menus, and it stays that way until pressed

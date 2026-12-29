@@ -96,9 +96,19 @@ enum Surface: String, CaseIterable, Identifiable {
     }
 
     /// Shows the hidden icons left of the notch, and waits until they stand still.
-    func open() async {
+    func open(forPicture: Bool = true) async {
         guard !bar.isOpen else { return }
         Scanner.toggleMore()
+        if !forPicture {
+            var last: [CGRect] = []
+            for _ in 0..<20 {
+                try? await Task.sleep(for: .milliseconds(50))
+                let now = look().items.map(\.frame)
+                if bar.isOpen, now == last { return }
+                last = now
+            }
+            return
+        }
         try? await Task.sleep(for: .milliseconds(700))   // the app's menus fade out first
         look()
     }
@@ -108,13 +118,14 @@ enum Surface: String, CaseIterable, Identifiable {
         Panels.shared.closeAll()
         guard canPress else { SettingsWindow.show(); return }
         look()
-        guard right else { DispatchQueue.global(qos: .userInitiated).async { Presser.press(i) }; return }
         Task {
+            let real = right ? true : await Task.detached { Presser.needsClick(i) }.value
+            guard real else { DispatchQueue.global(qos: .userInitiated).async { Presser.press(i) }; return }
             let wasOpen = bar.isOpen, before = Scanner.dropdowns()
             guard let now = bar.items.first(where: { $0.id == i.id }) else { return }
-            if !now.isDrawn { await open() }
+            if !now.isDrawn { await open(forPicture: false) }
             guard let now = bar.items.first(where: { $0.id == i.id }), now.isDrawn else { return }
-            DispatchQueue.global(qos: .userInitiated).async { Presser.rightClick(now) }
+            DispatchQueue.global(qos: .userInitiated).async { Presser.click(now, right: right) }
             guard !wasOpen, bar.isOpen else { return }
             var quiet = 0
             try? await Task.sleep(for: .milliseconds(500))

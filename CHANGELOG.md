@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.0.1] - 2026-12-29
+
+- Icons of apps made with Tauri, such as Rattleboard, Tokenrunway, Pakyard and Slotload, now open when clicked in a view.
+
 ## [1.0.0] - 2026-12-29
 
 - First release, for macOS 27 or later.

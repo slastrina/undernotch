@@ -13,6 +13,8 @@ iokig menu bar app (`com.iokig.undernotch`), Swift, AppKit windows with SwiftUI 
 - `tools/button-test.swift` clicks the button and checks that its view stays open and closes.
 - `tools/click-items.swift` prints how its icons were clicked; `tools/click-test.swift` clicks them through a view,
   left and right, and times it.
+  Built with `-D COVER` the icons are like a Tauri app's.
+- `open undernotch://…` starts the installed copy, so do not use it while testing another build.
 - Quit the installed copy first: two dividers push each other's icons around.
 - The repository is public. No keys, names of private apps or screenshots of a real menu bar.
 - Release: raise `MARKETING_VERSION`, add a CHANGELOG section, `tools/release.sh`, then the steps it prints.

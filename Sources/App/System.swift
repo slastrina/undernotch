@@ -132,11 +132,24 @@ enum Presser {
         AXUIElementPerformAction(e, kAXPressAction as CFString)
     }
 
-    /// Only a real right-click counts as one, so the pointer goes there and straight back.
-    static func rightClick(_ i: MenuItem) {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var covered: [URL: Bool] = [:]
+
+    /// Tauri lays a view of its own over the menu bar button. It sees real clicks only; a press reports success and
+    /// does nothing. Nothing in the bar tells such an item apart, but its app's program names the view.
+    static func needsClick(_ i: MenuItem) -> Bool {
+        guard let pid = i.appPID, let app = NSRunningApplication(processIdentifier: pid), let program = app.executableURL else { return false }
+        if let known = lock.withLock({ covered[program] }) { return known }
+        let found = (try? Data(contentsOf: program, options: .alwaysMapped))?.range(of: Data("TaoTrayTarget".utf8)) != nil
+        lock.withLock { covered[program] = found }
+        return found
+    }
+
+    /// A real click: the pointer goes there and straight back. Right-clicks have no other way.
+    static func click(_ i: MenuItem, right: Bool) {
         let home = CGEvent(source: nil)?.location, at = CGPoint(x: i.frame.midX, y: i.frame.midY)
-        for type in [CGEventType.rightMouseDown, .rightMouseUp] {
-            CGEvent(mouseEventSource: CGEventSource(stateID: .hidSystemState), mouseType: type, mouseCursorPosition: at, mouseButton: .right)?.post(tap: .cghidEventTap)
+        for type in right ? [CGEventType.rightMouseDown, .rightMouseUp] : [.leftMouseDown, .leftMouseUp] {
+            CGEvent(mouseEventSource: CGEventSource(stateID: .hidSystemState), mouseType: type, mouseCursorPosition: at, mouseButton: right ? .right : .left)?.post(tap: .cghidEventTap)
             usleep(30_000)
         }
         if let home { CGWarpMouseCursorPosition(home) }
